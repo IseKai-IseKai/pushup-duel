@@ -1,0 +1,75 @@
+// Hand-written DB types. Mirrors supabase/schema.sql. If the schema changes,
+// update these too (or generate with `supabase gen types typescript`).
+
+export type SessionStatus = 'pending' | 'approved' | 'disputed'
+
+export interface Profile {
+  id: string
+  display_name: string
+  avatar_url: string | null
+  created_at: string
+}
+
+export interface Session {
+  id: string
+  user_id: string
+  session_date: string // YYYY-MM-DD (local date at submit time)
+  video_path: string
+  rep_count_ai: number
+  rep_count_final: number | null
+  status: SessionStatus
+  reviewed_by: string | null
+  reviewed_at: string | null
+  created_at: string
+}
+
+export interface PushSubscriptionRow {
+  id: string
+  user_id: string
+  endpoint: string
+  p256dh: string
+  auth: string
+  reminder_time: string | null
+  reminder_tz: string | null
+  created_at: string
+}
+
+/** The official rep count for a session: reviewed number, else AI estimate. */
+export function effectiveReps(s: Pick<Session, 'rep_count_ai' | 'rep_count_final'>): number {
+  return s.rep_count_final ?? s.rep_count_ai
+}
+
+// Minimal Database shape for the typed Supabase client.
+export interface Database {
+  public: {
+    Tables: {
+      profiles: {
+        Row: Profile
+        Insert: Omit<Profile, 'created_at'> & { created_at?: string }
+        Update: Partial<Profile>
+      }
+      sessions: {
+        Row: Session
+        Insert: Omit<Session, 'id' | 'created_at'> & { id?: string; created_at?: string }
+        Update: Partial<Session>
+      }
+      push_subscriptions: {
+        Row: PushSubscriptionRow
+        Insert: Omit<PushSubscriptionRow, 'id' | 'created_at'> & { id?: string; created_at?: string }
+        Update: Partial<PushSubscriptionRow>
+      }
+    }
+    Views: {
+      daily_totals: {
+        Row: {
+          user_id: string
+          session_date: string
+          total_reps: number
+          set_count: number
+          has_approved: boolean
+        }
+      }
+    }
+    Functions: Record<string, never>
+  }
+}
