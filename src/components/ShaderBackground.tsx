@@ -1,54 +1,36 @@
 import { useEffect, useRef } from 'react'
 
-// A subtle, interactive WebGL wallpaper that sits behind the whole app.
-//  - a slow flowing dark field (futuristic-OS feel)
-//  - a soft glow that trails the pointer
-//  - gentle ripples on click / tap
-// Deliberately low-contrast and low-res so it never competes with the UI.
-// Renders via rAF when available, and also redraws on interaction so it still
-// appears + responds in webviews that throttle requestAnimationFrame.
+// Interactive WebGL wallpaper behind the whole app. Five selectable styles
+// (?wp=1..5); each shares the same pointer-glow + tap-ripple interaction at a
+// calm ~5/10 intensity. Renders via rAF, and also on interaction so it appears
+// and responds in webviews that throttle requestAnimationFrame.
 
-const FRAG = `
+const DEFAULT_VARIANT = 1 // which style ships by default (1..5)
+
+// Shared GLSL: uniforms, noise helpers, and the interaction layer (glow + ripples).
+const HEADER = `
 precision highp float;
 uniform vec2  u_res;
 uniform float u_time;
-uniform vec2  u_mouse;        // normalized 0..1, y up
-uniform float u_motion;       // 0 = reduced motion, 1 = full
-uniform vec3  u_ripples[6];   // x, y (normalized), age (s); age < 0 = inactive
+uniform vec2  u_mouse;
+uniform float u_motion;
+uniform vec3  u_ripples[6];
 
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float noise(vec2 p){
   vec2 i = floor(p), f = fract(p);
   vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
-             mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+  return mix(mix(hash(i + vec2(0.0,0.0)), hash(i + vec2(1.0,0.0)), u.x),
+             mix(hash(i + vec2(0.0,1.0)), hash(i + vec2(1.0,1.0)), u.x), u.y);
 }
-float fbm(vec2 p){
-  float v = 0.0, a = 0.5;
-  for (int i = 0; i < 4; i++){ v += a * noise(p); p *= 2.0; a *= 0.5; }
-  return v;
-}
+float fbm(vec2 p){ float v = 0.0, a = 0.5; for (int i=0;i<5;i++){ v += a*noise(p); p*=2.0; a*=0.5; } return v; }
 
-void main(){
-  vec2 uv = gl_FragCoord.xy / u_res.xy;
-  float agp = u_res.x / u_res.y;
-  vec2 p = vec2(uv.x * agp, uv.y);
-
-  vec3 col = vec3(0.05, 0.05, 0.085);
-
-  float t = u_time * 0.05 * u_motion;
-  float f = fbm(p * 2.1 + vec2(t, -t * 0.6));
-  f += 0.5 * fbm(p * 4.2 - vec2(t * 0.7, t));
-  // flowing aurora — visible but calm so text stays readable
-  col += vec3(0.05, 0.30, 0.40) * smoothstep(0.42, 1.0, f) * 0.6;
-  col += vec3(0.30, 0.11, 0.04) * smoothstep(0.68, 1.08, f) * 0.4;
-
-  // pointer glow — the fidget element: a focused orb that trails your finger
+// Pointer glow + click ripples — the interactive layer, ~5/10 intensity.
+vec3 interact(vec2 p, float agp, vec3 col){
   vec2 m = vec2(u_mouse.x * agp, u_mouse.y);
   float d = distance(p, m);
-  col += vec3(0.92, 0.40, 0.15) * exp(-d * 4.3) * 1.0;
-  col += vec3(0.10, 0.45, 0.55) * exp(-d * 6.5) * 0.42;
-
+  col += vec3(0.92, 0.42, 0.18) * exp(-d * 4.6) * 0.65;
+  col += vec3(0.12, 0.45, 0.55) * exp(-d * 7.2) * 0.28;
   for (int i = 0; i < 6; i++){
     vec3 r = u_ripples[i];
     if (r.z < 0.0) continue;
@@ -57,19 +39,120 @@ void main(){
     float radius = r.z * 0.55;
     float ring = exp(-pow((rd - radius) * 7.0, 2.0));
     float fade = clamp(1.0 - r.z / 1.6, 0.0, 1.0);
-    col += vec3(0.35, 0.75, 0.9) * ring * fade * 1.0;
+    col += vec3(0.35, 0.75, 0.9) * ring * fade * 0.7;
   }
+  return col;
+}
+float vign(vec2 uv){ return 1.0 - 0.33 * pow(distance(uv, vec2(0.5)), 2.0); }
+`
 
-  col *= 1.0 - 0.34 * pow(distance(uv, vec2(0.5)), 2.0); // vignette keeps text legible
-  gl_FragColor = vec4(col, 1.0);
+// 1 — Mesh gradient: smooth drifting color blobs (clean, modern).
+const V1 = `
+void main(){
+  vec2 uv = gl_FragCoord.xy / u_res.xy; float agp = u_res.x/u_res.y; vec2 p = vec2(uv.x*agp, uv.y);
+  float t = u_time * 0.06 * u_motion;
+  vec2 a = vec2(0.25 + 0.18*sin(t*1.1), 0.32 + 0.16*cos(t*0.9));
+  vec2 b = vec2(0.80 + 0.15*cos(t*0.8), 0.66 + 0.15*sin(t));
+  vec2 c = vec2(0.55 + 0.22*sin(t*0.6), 0.16 + 0.15*cos(t*1.3));
+  float wa = 1.0/(0.05 + pow(distance(uv,a),1.7));
+  float wb = 1.0/(0.05 + pow(distance(uv,b),1.7));
+  float wc = 1.0/(0.05 + pow(distance(uv,c),1.7));
+  float s = wa+wb+wc;
+  vec3 col = (vec3(0.13,0.10,0.32)*wa + vec3(0.03,0.20,0.27)*wb + vec3(0.24,0.07,0.20)*wc)/s;
+  col = mix(vec3(0.03,0.03,0.06), col, 0.92);
+  col = interact(p, agp, col);
+  gl_FragColor = vec4(col * vign(uv), 1.0);
 }`
 
+// 2 — Aurora ribbons: flowing horizontal light bands.
+const V2 = `
+void main(){
+  vec2 uv = gl_FragCoord.xy / u_res.xy; float agp = u_res.x/u_res.y; vec2 p = vec2(uv.x*agp, uv.y);
+  float t = u_time * 0.12 * u_motion;
+  vec3 col = vec3(0.03,0.03,0.06);
+  for (int i = 0; i < 3; i++){
+    float fi = float(i);
+    float wob = fbm(vec2(uv.x*2.0 + fi, t*0.6 + fi)) * 0.22;
+    float yy = 0.40 + 0.18*fi + wob + 0.05*sin(uv.x*6.0 + t + fi*2.0);
+    float band = smoothstep(0.16, 0.0, abs(uv.y - yy));
+    vec3 ac = i==0 ? vec3(0.0,0.55,0.42) : i==1 ? vec3(0.10,0.32,0.62) : vec3(0.32,0.10,0.52);
+    col += ac * band * 0.45;
+  }
+  col = interact(p, agp, col);
+  gl_FragColor = vec4(col * vign(uv), 1.0);
+}`
+
+// 3 — Nebula: deep space, soft clouds + twinkling stars.
+const V3 = `
+void main(){
+  vec2 uv = gl_FragCoord.xy / u_res.xy; float agp = u_res.x/u_res.y; vec2 p = vec2(uv.x*agp, uv.y);
+  vec3 col = vec3(0.02,0.02,0.045);
+  float n  = fbm(p*3.0 + vec2(u_time*0.015*u_motion, 0.0));
+  float n2 = fbm(p*6.0 - vec2(0.0, u_time*0.02*u_motion));
+  col += vec3(0.11,0.04,0.24) * smoothstep(0.45,1.0,n);
+  col += vec3(0.02,0.11,0.22) * smoothstep(0.50,1.0,n2);
+  // round, soft stars (distance-to-cell-centre, not blocky cells)
+  vec2 gv = uv*vec2(agp,1.0)*70.0;
+  vec2 id = floor(gv); vec2 fv = fract(gv) - 0.5;
+  float h = hash(id);
+  float star = smoothstep(0.986,1.0,h) * smoothstep(0.38,0.0,length(fv)) * (0.55 + 0.45*sin(u_time*2.0 + h*40.0));
+  col += vec3(0.8,0.85,1.0) * star;
+  col = interact(p, agp, col);
+  gl_FragColor = vec4(col * vign(uv), 1.0);
+}`
+
+// 4 — Synthwave grid: glowing perspective floor + horizon sun.
+const V4 = `
+void main(){
+  vec2 uv = gl_FragCoord.xy / u_res.xy; float agp = u_res.x/u_res.y; vec2 p = vec2(uv.x*agp, uv.y);
+  float horizon = 0.6;
+  vec3 col = vec3(0.03,0.02,0.05);
+  if (uv.y < horizon){
+    float depth = horizon - uv.y;
+    float z = 0.18 / (depth + 0.03);
+    float speed = u_time * 0.3 * u_motion;
+    float gx = abs(fract((uv.x-0.5)*z*1.2) - 0.5) * 2.0;
+    float gz = abs(fract(z - speed) - 0.5) * 2.0;
+    float lx = pow(1.0 - gx, 10.0);
+    float lz = pow(1.0 - gz, 10.0);
+    col += (vec3(0.85,0.10,0.55)*lz + vec3(0.10,0.65,0.95)*lx) * smoothstep(0.0,0.5,depth) * 0.8;
+  } else {
+    float sky = (uv.y - horizon)/(1.0 - horizon);
+    col = mix(vec3(0.16,0.03,0.13), vec3(0.02,0.02,0.06), sky);
+    float sun = smoothstep(0.16, 0.0, distance(uv*vec2(agp,1.0), vec2(0.5*agp, horizon+0.10)));
+    col += vec3(0.95,0.35,0.45) * sun * 0.6;
+  }
+  col = interact(p, agp, col);
+  gl_FragColor = vec4(col * vign(uv), 1.0);
+}`
+
+// 5 — Topographic: clean flowing contour lines over a dark gradient.
+const V5 = `
+void main(){
+  vec2 uv = gl_FragCoord.xy / u_res.xy; float agp = u_res.x/u_res.y; vec2 p = vec2(uv.x*agp, uv.y);
+  float t = u_time * 0.07 * u_motion;
+  float v = fbm(p*2.6 + vec2(t, t*0.4));
+  float c = abs(fract(v*8.0) - 0.5) * 2.0;
+  float lines = pow(1.0 - c, 6.0);
+  vec3 base = mix(vec3(0.03,0.04,0.08), vec3(0.05,0.11,0.17), v);
+  vec3 col = base + vec3(0.10,0.42,0.52) * lines * 0.35;
+  col = interact(p, agp, col);
+  gl_FragColor = vec4(col * vign(uv), 1.0);
+}`
+
+const VARIANTS = [V1, V2, V3, V4, V5]
 const VERT = `attribute vec2 a_pos; void main(){ gl_Position = vec4(a_pos, 0.0, 1.0); }`
 
 interface Ripple {
   x: number
   y: number
   start: number
+}
+
+function pickVariant(): number {
+  if (typeof window === 'undefined') return DEFAULT_VARIANT
+  const wp = parseInt(new URLSearchParams(window.location.search).get('wp') ?? '', 10)
+  return wp >= 1 && wp <= VARIANTS.length ? wp : DEFAULT_VARIANT
 }
 
 export default function ShaderBackground() {
@@ -79,16 +162,20 @@ export default function ShaderBackground() {
     const canvas = canvasRef.current
     if (!canvas) return
     const gl = canvas.getContext('webgl', { antialias: false, alpha: false, depth: false })
-    if (!gl) return // graceful fallback: the CSS body color shows instead
+    if (!gl) return
 
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     const RENDER_SCALE = 0.6
     const FRAME_MS = 1000 / 30
+    const FRAG = HEADER + VARIANTS[pickVariant() - 1]
 
     const compile = (type: number, src: string) => {
       const sh = gl.createShader(type)!
       gl.shaderSource(sh, src)
       gl.compileShader(sh)
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+        console.error('[ShaderBackground]', gl.getShaderInfoLog(sh))
+      }
       return sh
     }
     const program = gl.createProgram()!
@@ -140,9 +227,7 @@ export default function ShaderBackground() {
           rippleBuf[i * 3] = r.x
           rippleBuf[i * 3 + 1] = r.y
           rippleBuf[i * 3 + 2] = age > 1.6 ? -1 : age
-        } else {
-          rippleBuf[i * 3 + 2] = -1
-        }
+        } else rippleBuf[i * 3 + 2] = -1
       }
       gl.uniform2f(uRes, canvas.width, canvas.height)
       gl.uniform1f(uTime, (now - t0) / 1000)
@@ -153,7 +238,6 @@ export default function ShaderBackground() {
     }
 
     let last = 0
-    // Event-driven redraw (throttled) so interaction works even without rAF.
     const kick = () => {
       const n = performance.now()
       if (n - last >= FRAME_MS) {
@@ -191,8 +275,6 @@ export default function ShaderBackground() {
       draw(now)
     }
     raf = requestAnimationFrame(render)
-
-    // Paint initial frames once layout has settled (covers throttled-rAF cases).
     const kicks = [50, 150, 400, 900].map((ms) => window.setTimeout(() => draw(performance.now()), ms))
 
     const onVisibility = () => {
@@ -210,7 +292,6 @@ export default function ShaderBackground() {
       window.removeEventListener('touchstart', onTouchStart)
       window.removeEventListener('resize', kick)
       document.removeEventListener('visibilitychange', onVisibility)
-      // No loseContext(): StrictMode re-runs this effect on the same canvas.
     }
   }, [])
 
