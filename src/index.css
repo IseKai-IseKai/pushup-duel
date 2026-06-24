@@ -36,8 +36,9 @@ html {
 
 body {
   margin: 0;
-  /* Transparent so the WebGL wallpaper shows; this is just the fallback. */
-  background: var(--color-bg);
+  /* MUST stay transparent: the dark fallback lives on <html> (behind the fixed
+     wallpaper canvas). An opaque body background would paint over the canvas. */
+  background: transparent;
   color: var(--color-ink);
   font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   -webkit-font-smoothing: antialiased;

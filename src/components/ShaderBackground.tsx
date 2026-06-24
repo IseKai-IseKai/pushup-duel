@@ -34,31 +34,33 @@ void main(){
   float agp = u_res.x / u_res.y;
   vec2 p = vec2(uv.x * agp, uv.y);
 
-  vec3 col = vec3(0.045, 0.045, 0.072);
+  vec3 col = vec3(0.05, 0.05, 0.085);
 
-  float t = u_time * 0.04 * u_motion;
+  float t = u_time * 0.05 * u_motion;
   float f = fbm(p * 2.1 + vec2(t, -t * 0.6));
   f += 0.5 * fbm(p * 4.2 - vec2(t * 0.7, t));
-  col += vec3(0.02, 0.20, 0.26) * smoothstep(0.45, 1.0, f) * 0.75;
-  col += vec3(0.18, 0.06, 0.02) * smoothstep(0.70, 1.1, f) * 0.5;
+  // flowing aurora — visible but calm so text stays readable
+  col += vec3(0.05, 0.30, 0.40) * smoothstep(0.42, 1.0, f) * 0.6;
+  col += vec3(0.30, 0.11, 0.04) * smoothstep(0.68, 1.08, f) * 0.4;
 
+  // pointer glow — the fidget element: a focused orb that trails your finger
   vec2 m = vec2(u_mouse.x * agp, u_mouse.y);
   float d = distance(p, m);
-  col += vec3(0.65, 0.26, 0.08) * exp(-d * 2.1) * 0.9;
-  col += vec3(0.05, 0.28, 0.34) * exp(-d * 4.6) * 0.4;
+  col += vec3(0.92, 0.40, 0.15) * exp(-d * 4.3) * 1.0;
+  col += vec3(0.10, 0.45, 0.55) * exp(-d * 6.5) * 0.42;
 
   for (int i = 0; i < 6; i++){
     vec3 r = u_ripples[i];
     if (r.z < 0.0) continue;
     vec2 rp = vec2(r.x * agp, r.y);
     float rd = distance(p, rp);
-    float radius = r.z * 0.5;
-    float ring = exp(-pow((rd - radius) * 8.0, 2.0));
+    float radius = r.z * 0.55;
+    float ring = exp(-pow((rd - radius) * 7.0, 2.0));
     float fade = clamp(1.0 - r.z / 1.6, 0.0, 1.0);
-    col += vec3(0.25, 0.6, 0.7) * ring * fade * 0.7;
+    col += vec3(0.35, 0.75, 0.9) * ring * fade * 1.0;
   }
 
-  col *= 1.0 - 0.3 * pow(distance(uv, vec2(0.5)), 2.0); // vignette
+  col *= 1.0 - 0.34 * pow(distance(uv, vec2(0.5)), 2.0); // vignette keeps text legible
   gl_FragColor = vec4(col, 1.0);
 }`
 
