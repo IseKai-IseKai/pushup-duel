@@ -12,6 +12,7 @@ import type { ProgressInfo, RepCountResult } from '../ai/repCounter'
 import { notifyOpponent } from '../lib/push'
 import { Button, Card } from '../components/ui'
 import FramingGuide from '../components/FramingGuide'
+import { ArrowLeftIcon, CameraIcon, CheckIcon, ImageIcon, RetakeIcon } from '../components/icons'
 
 type Mode = 'camera' | 'preview' | 'processing' | 'done' | 'error'
 
@@ -203,7 +204,6 @@ export default function Record() {
   if (mode === 'error') {
     return (
       <div className="flex min-h-[70vh] flex-col items-center justify-center gap-4 text-center">
-        <div className="text-5xl">😬</div>
         <h2 className="text-xl font-bold">Something went wrong</h2>
         <p className="max-w-xs text-sm text-ink-dim">{submitError}</p>
         <div className="flex gap-3">
@@ -219,8 +219,11 @@ export default function Record() {
   return (
     <div className="flex flex-col gap-4">
       <header className="flex items-center justify-between">
-        <button onClick={() => navigate('/')} className="text-sm font-semibold text-ink-dim">
-          ← Back
+        <button
+          onClick={() => navigate('/')}
+          className="inline-flex items-center gap-1 text-sm font-semibold text-ink-dim"
+        >
+          <ArrowLeftIcon size={16} /> Back
         </button>
         <h1 className="text-lg font-bold">Record your set</h1>
         <div className="w-10" />
@@ -268,8 +271,8 @@ export default function Record() {
               onClick={() => fileInputRef.current?.click()}
               className="flex flex-col items-center gap-1 text-xs font-semibold text-ink-dim"
             >
-              <span className="flex h-12 w-12 items-center justify-center rounded-full bg-surface-2 text-xl">
-                🖼️
+              <span className="flex h-12 w-12 items-center justify-center rounded-full bg-surface-2 text-ink-dim">
+                <ImageIcon size={20} />
               </span>
               Library
             </button>
@@ -289,13 +292,15 @@ export default function Record() {
             <div className="w-12" />
           </div>
           <p className="text-center text-xs text-ink-faint">
-            Side-on · full body in frame · {MAX_SECONDS}s max
+            Front-on or side-on · whole body in frame · {MAX_SECONDS}s max
           </p>
         </div>
       ) : (
         <div className="flex flex-col gap-3">
           <Card className="flex items-center gap-3 p-3">
-            <span className="text-xl">🤖</span>
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-volt/15 text-volt">
+              <CameraIcon size={18} />
+            </span>
             <p className="text-sm text-ink-dim">
               When you submit, AI counts your reps. {opponent?.display_name ?? 'Your brother'} confirms
               the final number.
@@ -303,10 +308,10 @@ export default function Record() {
           </Card>
           <div className="flex gap-3">
             <Button variant="surface" fullWidth onClick={retake}>
-              ↻ Re-take
+              <RetakeIcon size={18} /> Re-take
             </Button>
             <Button fullWidth onClick={submit}>
-              Submit set →
+              <CheckIcon size={18} /> Submit set
             </Button>
           </div>
         </div>
@@ -368,10 +373,9 @@ function DoneScreen({
   const failed = result == null
   return (
     <div className="flex min-h-[70vh] flex-col items-center justify-center gap-6 text-center">
-      <div className="animate-pop text-6xl">{failed ? '🤷' : '💪'}</div>
       <div>
-        <p className="text-sm font-semibold tracking-wider text-ink-faint uppercase">AI estimate</p>
-        <div className="animate-count text-7xl font-black text-flame">{reps}</div>
+        <p className="text-xs font-semibold tracking-widest text-ink-faint uppercase">AI estimate</p>
+        <div className="tnum animate-count mt-1 text-7xl font-black text-flame">{reps}</div>
         <p className="text-sm font-semibold text-ink-dim">reps</p>
       </div>
       <Card className="max-w-xs p-4">
@@ -383,8 +387,8 @@ function DoneScreen({
           </p>
         ) : result?.lowConfidence ? (
           <p className="text-sm text-ink-dim">
-            ⚠️ Low-confidence read (partial body in frame?). {opponentName ?? 'Your brother'} will
-            confirm the real count.
+            Low-confidence read (partial body in frame?). {opponentName ?? 'Your brother'} will confirm
+            the real count.
           </p>
         ) : (
           <p className="text-sm text-ink-dim">

@@ -90,7 +90,7 @@ self.addEventListener('push', (event) => {
 
   const title = data.title ?? 'Pushup Duel'
   const options: NotificationOptions = {
-    body: data.body ?? 'Time to drop and give me 20. 💪',
+    body: data.body ?? 'Time to drop and give me twenty.',
     icon: data.icon ?? '/icons/icon-192.png',
     badge: '/icons/badge-72.png',
     tag: data.tag ?? 'pushup-duel',

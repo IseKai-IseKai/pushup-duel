@@ -43,8 +43,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (due.length === 0) return res.status(200).json({ sent: 0, checked: subs.length })
 
     const { sent, deadEndpoints } = await sendToSubscriptions(due, {
-      title: '💪 Pushup Duel',
-      body: 'Did you do your pushups today? Your streak is on the line. 🔥',
+      title: 'Pushup Duel',
+      body: 'Did you do your pushups today? Your streak is on the line.',
       url: '/record',
       tag: 'daily-reminder',
     })

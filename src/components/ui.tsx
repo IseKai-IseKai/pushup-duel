@@ -41,9 +41,7 @@ export function Card({
   children: ReactNode
   className?: string
 }) {
-  return (
-    <div className={`rounded-2xl border border-line bg-surface ${className}`}>{children}</div>
-  )
+  return <div className={`glass rounded-2xl ${className}`}>{children}</div>
 }
 
 export function Pill({
@@ -84,19 +82,23 @@ export function Spinner({ size = 24 }: { size?: number }) {
 }
 
 export function EmptyState({
-  emoji,
+  icon,
   title,
   hint,
   children,
 }: {
-  emoji: string
+  icon?: ReactNode
   title: string
   hint?: string
   children?: ReactNode
 }) {
   return (
-    <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-line bg-surface/40 px-6 py-10 text-center">
-      <div className="text-4xl">{emoji}</div>
+    <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-line bg-surface/30 px-6 py-10 text-center">
+      {icon && (
+        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-surface-2 text-ink-dim">
+          {icon}
+        </div>
+      )}
       <p className="font-semibold text-ink">{title}</p>
       {hint && <p className="max-w-xs text-sm text-ink-dim">{hint}</p>}
       {children}

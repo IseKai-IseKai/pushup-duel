@@ -17,6 +17,7 @@ import type { Profile, Session } from '../lib/types'
 import Avatar from '../components/Avatar'
 import VideoPlayer from '../components/VideoPlayer'
 import { Card, EmptyState, Pill, Spinner } from '../components/ui'
+import { CheckIcon, ChartIcon, FlagIcon, PlayIcon } from '../components/icons'
 
 const RANGE = 14
 
@@ -88,7 +89,11 @@ export default function History() {
           </div>
         </div>
         {sessions.length === 0 ? (
-          <EmptyState emoji="📈" title="No data yet" hint="Record your first set to start the chart." />
+          <EmptyState
+            icon={<ChartIcon size={22} />}
+            title="No data yet"
+            hint="Record your first set to start the chart."
+          />
         ) : (
           <ResponsiveContainer width="100%" height={200}>
             <BarChart data={chartData} barGap={2} barCategoryGap="20%">
@@ -137,7 +142,7 @@ export default function History() {
       <section className="flex flex-col gap-2">
         <h2 className="text-sm font-bold tracking-wide text-ink-dim uppercase">All sets</h2>
         {recent.length === 0 ? (
-          <EmptyState emoji="🎬" title="No sets logged yet" />
+          <EmptyState icon={<PlayIcon size={20} />} title="No sets logged yet" />
         ) : (
           recent.map((s) => (
             <SessionRow
@@ -202,7 +207,7 @@ function SessionRow({
   return (
     <button
       onClick={onReplay}
-      className="flex items-center gap-3 rounded-2xl border border-line bg-surface p-3 text-left transition active:scale-[0.99]"
+      className="glass flex items-center gap-3 rounded-2xl p-3 text-left transition active:scale-[0.99]"
     >
       <Avatar profile={author} size={38} ring={isMe ? 'flame' : 'volt'} />
       <div className="min-w-0 flex-1">
@@ -211,17 +216,29 @@ function SessionRow({
       </div>
       <StatusPill status={session.status} reviewed={session.rep_count_final != null} />
       <div className="ml-1 text-right">
-        <p className="text-xl font-black">{effectiveReps(session)}</p>
+        <p className="tnum text-xl font-black">{effectiveReps(session)}</p>
       </div>
-      <span className="ml-1 text-lg">▶︎</span>
+      <span className="ml-1 text-ink-faint">
+        <PlayIcon size={16} />
+      </span>
     </button>
   )
 }
 
 function StatusPill({ status, reviewed }: { status: Session['status']; reviewed: boolean }) {
-  if (status === 'approved') return <Pill tone="good">✓</Pill>
-  if (status === 'disputed') return <Pill tone="bad">🚩</Pill>
-  return <Pill tone="neutral">{reviewed ? '✎' : 'AI'}</Pill>
+  if (status === 'approved')
+    return (
+      <Pill tone="good">
+        <CheckIcon size={12} />
+      </Pill>
+    )
+  if (status === 'disputed')
+    return (
+      <Pill tone="bad">
+        <FlagIcon size={12} />
+      </Pill>
+    )
+  return <Pill tone="neutral">{reviewed ? 'edited' : 'AI'}</Pill>
 }
 
 function ReplayModal({ session, onClose }: { session: Session; onClose: () => void }) {

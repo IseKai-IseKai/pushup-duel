@@ -38,7 +38,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!subs || subs.length === 0) return res.status(200).json({ sent: 0 })
 
     const { sent, deadEndpoints } = await sendToSubscriptions(subs as PushSubRow[], {
-      title: '🏋️ Your move',
+      title: 'Your move',
       body: `${fromName ?? 'Your brother'} just logged ${reps ?? 0} pushups. Don’t get left behind.`,
       url: '/',
       tag: 'opponent-logged',

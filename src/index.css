@@ -1,29 +1,30 @@
 @import 'tailwindcss';
 
 /* ----------------------------------------------------------------------------
-   Pushup Duel — sporty dark theme
-   Tailwind v4 design tokens. Use like: bg-bg, text-ink, text-fire, etc.
+   Pushup Duel — futuristic dark theme. The animated shader wallpaper provides
+   ambient color; surfaces are subtle glass so it reads through without
+   distracting from the content.
 ---------------------------------------------------------------------------- */
 @theme {
-  --color-bg: #0a0a0f;
-  --color-surface: #14141c;
-  --color-surface-2: #1d1d29;
-  --color-line: #2a2a38;
-  --color-ink: #f4f4f8;
+  --color-bg: #07070b;
+  --color-surface: #121219;
+  --color-surface-2: #1b1b25;
+  --color-line: #25252f;
+  --color-ink: #f5f5fa;
   --color-ink-dim: #9a9ab0;
-  --color-ink-faint: #62627a;
+  --color-ink-faint: #61617a;
 
   /* You vs them — two team colors */
-  --color-flame: #ff5722;
-  --color-flame-soft: #ff7a4d;
-  --color-volt: #00e5ff;
-  --color-volt-soft: #5cf0ff;
+  --color-flame: #ff5a2c;
+  --color-flame-soft: #ff8159;
+  --color-volt: #38e1ff;
+  --color-volt-soft: #7fefff;
 
   /* Semantic */
-  --color-fire: #ff5722;
-  --color-win: #ffc400;
-  --color-good: #22c55e;
-  --color-bad: #ef4444;
+  --color-fire: #ff5a2c;
+  --color-win: #ffc94d;
+  --color-good: #2fd07a;
+  --color-bad: #ff5470;
 
   --radius-xl: 1.25rem;
 }
@@ -35,49 +36,60 @@ html {
 
 body {
   margin: 0;
-  background:
-    radial-gradient(1200px 600px at 50% -10%, rgba(255, 87, 34, 0.10), transparent 60%),
-    radial-gradient(900px 500px at 100% 110%, rgba(0, 229, 255, 0.08), transparent 60%),
-    var(--color-bg);
+  /* Transparent so the WebGL wallpaper shows; this is just the fallback. */
+  background: var(--color-bg);
   color: var(--color-ink);
   font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   -webkit-font-smoothing: antialiased;
+  letter-spacing: -0.01em;
   min-height: 100dvh;
   overscroll-behavior-y: none;
 }
 
 #root { min-height: 100dvh; }
 
-/* Respect the iOS notch / home indicator. */
+/* Glass surface: faint translucency + blur so the wallpaper glows through. */
+.glass {
+  background: color-mix(in oklab, var(--color-surface) 72%, transparent);
+  backdrop-filter: blur(16px) saturate(1.2);
+  -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  border: 1px solid color-mix(in oklab, white 7%, transparent);
+}
+.glass-2 {
+  background: color-mix(in oklab, var(--color-surface-2) 72%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
 .safe-top { padding-top: env(safe-area-inset-top); }
 .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
 
-/* Hide scrollbars on horizontal strips but keep scroll. */
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 
+/* Numeric displays: tabular figures so big counters don't jitter. */
+.tnum { font-variant-numeric: tabular-nums; font-feature-settings: 'tnum'; }
+
 @keyframes pop-in {
-  0% { transform: scale(0.8); opacity: 0; }
-  60% { transform: scale(1.06); opacity: 1; }
+  0% { transform: scale(0.92); opacity: 0; }
+  60% { transform: scale(1.03); opacity: 1; }
   100% { transform: scale(1); }
 }
 .animate-pop { animation: pop-in 0.35s cubic-bezier(0.22, 1, 0.36, 1) both; }
 
 @keyframes count-up {
-  from { transform: translateY(0.3em); opacity: 0; }
+  from { transform: translateY(0.25em); opacity: 0; }
   to { transform: translateY(0); opacity: 1; }
 }
-.animate-count { animation: count-up 0.4s ease-out both; }
-
-@keyframes flame-flicker {
-  0%, 100% { transform: rotate(-2deg) scale(1); }
-  50% { transform: rotate(2deg) scale(1.08); }
-}
-.animate-flame { animation: flame-flicker 1.4s ease-in-out infinite; }
+.animate-count { animation: count-up 0.45s cubic-bezier(0.22, 1, 0.36, 1) both; }
 
 @keyframes shimmer { 100% { background-position: 200% 0; } }
 .skeleton {
   background: linear-gradient(90deg, var(--color-surface) 0%, var(--color-surface-2) 50%, var(--color-surface) 100%);
   background-size: 200% 100%;
   animation: shimmer 1.3s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-pop, .animate-count, .skeleton { animation: none; }
 }

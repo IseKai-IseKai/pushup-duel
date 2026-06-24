@@ -33,7 +33,7 @@ export default function FramingGuide() {
       {/* hint pill */}
       <div className="absolute inset-x-0 top-3 flex justify-center">
         <span className="rounded-full bg-black/55 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur">
-          📐 Phone side-on · whole body in frame
+          Front-on or side-on · whole body in frame
         </span>
       </div>
     </div>

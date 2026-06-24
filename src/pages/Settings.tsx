@@ -12,6 +12,7 @@ import {
 } from '../lib/push'
 import Avatar from '../components/Avatar'
 import { Button, Card } from '../components/ui'
+import { BellIcon } from '../components/icons'
 
 const DEFAULT_REMINDER = '20:00' // 8:00 PM local
 
@@ -137,7 +138,9 @@ export default function Settings() {
             <h2 className="text-sm font-bold tracking-wide text-ink-dim uppercase">Daily reminder</h2>
             <p className="mt-0.5 text-sm text-ink-dim">“Did you do your pushups today?”</p>
           </div>
-          <span className="text-2xl">🔔</span>
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-surface-2 text-ink-dim">
+            <BellIcon size={18} />
+          </span>
         </div>
 
         {!pushSupported ? (
@@ -174,7 +177,7 @@ export default function Settings() {
             )}
             {pushMsg && <p className="text-xs text-ink-dim">{pushMsg}</p>}
             <p className="text-xs text-ink-faint">
-              You’ll also get a “🏋️ your move” push when your brother logs a set.
+              You’ll also get a “your move” push when your brother logs a set.
             </p>
           </div>
         )}
@@ -184,8 +187,9 @@ export default function Settings() {
       <Card className="p-4">
         <h2 className="text-sm font-bold tracking-wide text-ink-dim uppercase">Scoring</h2>
         <p className="mt-1 text-sm text-ink-dim">
-          Daily winner = highest <span className="text-ink">sum of all sets</span> that day. Weekly crown
-          👑 goes to the higher Mon–Sun total. Streak 🔥 counts consecutive days with a confirmed set.
+          Daily winner = highest <span className="text-ink">sum of all sets</span> that day. The weekly
+          crown goes to the higher Mon–Sun total. Your streak counts consecutive days with a confirmed
+          set.
         </p>
       </Card>
 
@@ -200,7 +204,7 @@ export default function Settings() {
 function IosInstallHint() {
   return (
     <div className="mt-3 rounded-xl border border-volt/30 bg-volt/5 p-4 text-sm">
-      <p className="font-semibold text-volt">📲 Install to enable notifications</p>
+      <p className="font-semibold text-volt">Install to enable notifications</p>
       <p className="mt-1 text-ink-dim">On iPhone, push only works from the installed app:</p>
       <ol className="mt-2 space-y-1 text-ink-dim">
         <li>1. Tap the <span className="text-ink">Share</span> button in Safari.</li>

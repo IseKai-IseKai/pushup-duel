@@ -1,11 +1,15 @@
 // ============================================================================
 // MoveNet (SinglePose Lightning) pushup rep counter — runs entirely client-side.
 //
+// Angle-agnostic: works whether the phone is side-on OR right in front of you.
 // Pipeline:
 //   1. Decode the clip frame-by-frame via a hidden <video> + <canvas>.
 //   2. Sample ~sampleFps frames; run MoveNet on each.
-//   3. Track the elbow angle (shoulder–elbow–wrist), smoothed.
-//   4. Count a rep on each full down→up cycle using hysteresis thresholds.
+//   3. Build two "down-ness" signals per frame:
+//        a. elbow flexion (shoulder–elbow–wrist) — strong from the side
+//        b. vertical body travel (shoulder height ÷ torso length) — strong head-on
+//   4. Normalize + gate each signal, combine the trustworthy ones, and count a
+//      rep on each full down→up cycle with hysteresis.
 //
 // Tuning lives in repCounter.config.ts.
 // ============================================================================
@@ -16,14 +20,18 @@ import * as poseDetection from '@tensorflow-models/pose-detection'
 import { repCounterConfig } from './repCounter.config'
 import type { RepCounterConfig } from './repCounter.config'
 
+export type SignalUsed = 'elbow' | 'vertical' | 'both' | 'none'
+
 export interface RepCountResult {
   reps: number
-  /** 0–1 — how much of the clip yielded a usable pose signal. */
+  /** 0–1 — how much of the clip yielded a usable pose. */
   confidence: number
   /** True when too little of the clip was usable; UI should nudge manual review. */
   lowConfidence: boolean
-  /** Smoothed elbow-angle samples (for an optional debug sparkline). */
-  angleSeries: number[]
+  /** Which motion signal(s) the count was based on. */
+  signalUsed: SignalUsed
+  /** The combined 0–1 down-ness signal (for an optional debug sparkline). */
+  signal: number[]
   framesAnalyzed: number
   durationSec: number
 }
@@ -52,15 +60,11 @@ async function getDetector(): Promise<poseDetection.PoseDetector> {
 /** Warm the model up ahead of time (e.g. while the user is still recording). */
 export function preloadDetector(): void {
   void getDetector().catch(() => {
-    // a failed preload just means we retry on demand
     detectorPromise = null
   })
 }
 
-/**
- * Loads MoveNet and runs one inference on a blank frame — proves the model
- * actually initializes and runs in this browser. Used for diagnostics.
- */
+/** Loads MoveNet and runs one inference on a blank frame — diagnostics only. */
 export async function selfTest(): Promise<{ backend: string; ran: boolean }> {
   const detector = await getDetector()
   const c = document.createElement('canvas')
@@ -80,9 +84,15 @@ export function countFromAngleSeries(
   config: Partial<RepCounterConfig> = {},
 ): number {
   const cfg = { ...repCounterConfig, ...config }
-  const smoothed = smooth(angles, cfg.smoothingWindow)
-  return runStateMachine(smoothed, times, cfg).reps
+  const downRaw = angles.map((a) => 180 - a) // bent = bigger = "down"
+  const sig = buildSignal(downRaw, cfg.smoothingWindow, cfg.minElbowSwingDeg)
+  if (!sig) return 0
+  return countCycles(sig.signal, times, cfg)
 }
+
+// ---------------------------------------------------------------------------
+// Pose feature extraction
+// ---------------------------------------------------------------------------
 
 interface XY {
   x: number
@@ -94,6 +104,10 @@ function kp(keypoints: poseDetection.Keypoint[], name: string): XY | null {
   const k = keypoints.find((p) => p.name === name)
   if (!k) return null
   return { x: k.x, y: k.y, score: k.score ?? 0 }
+}
+
+function avg(ns: number[]): number {
+  return ns.reduce((a, b) => a + b, 0) / ns.length
 }
 
 /** Interior angle at `b` formed by points a–b–c, in degrees. */
@@ -127,8 +141,43 @@ function elbowAngle(keypoints: poseDetection.Keypoint[], minScore: number): numb
     if (!Number.isNaN(ang)) angles.push(ang)
   }
   if (angles.length === 0) return null
-  return angles.reduce((a, b) => a + b, 0) / angles.length
+  return avg(angles)
 }
+
+/**
+ * Scale-normalized vertical position of the shoulders: shoulder-height ÷ torso
+ * length (shoulder→hip), falling back to shoulder width. Bigger = lower in the
+ * frame = deeper into a pushup. Scale-invariant so it survives any camera
+ * distance / angle. null when not enough confident keypoints.
+ */
+function verticalDownness(keypoints: poseDetection.Keypoint[], minScore: number): number | null {
+  const ls = kp(keypoints, 'left_shoulder')
+  const rs = kp(keypoints, 'right_shoulder')
+  const shoulders = [ls, rs].filter((p): p is XY => !!p && p.score >= minScore)
+  if (shoulders.length === 0) return null
+
+  const shY = avg(shoulders.map((p) => p.y))
+  const shX = avg(shoulders.map((p) => p.x))
+
+  const lh = kp(keypoints, 'left_hip')
+  const rh = kp(keypoints, 'right_hip')
+  const hips = [lh, rh].filter((p): p is XY => !!p && p.score >= minScore)
+
+  let scale = 0
+  if (hips.length) {
+    const hY = avg(hips.map((p) => p.y))
+    const hX = avg(hips.map((p) => p.x))
+    scale = Math.hypot(hX - shX, hY - shY) // torso length
+  } else if (ls && rs && ls.score >= minScore && rs.score >= minScore) {
+    scale = Math.hypot(ls.x - rs.x, ls.y - rs.y) // shoulder width
+  }
+  if (scale <= 1) return null
+  return shY / scale
+}
+
+// ---------------------------------------------------------------------------
+// Signal processing
+// ---------------------------------------------------------------------------
 
 /** Moving average smoothing over a window of samples (ignores NaNs). */
 function smooth(series: (number | null)[], window: number): number[] {
@@ -147,6 +196,57 @@ function smooth(series: (number | null)[], window: number): number[] {
   }
   return out
 }
+
+function percentile(values: number[], p: number): number {
+  if (!values.length) return NaN
+  const s = [...values].sort((a, b) => a - b)
+  const idx = Math.min(s.length - 1, Math.max(0, Math.round((p / 100) * (s.length - 1))))
+  return s[idx]
+}
+
+/**
+ * Smooth a raw "down-ness" series, gate it by amplitude (reject still/noisy
+ * clips), and normalize the survivors to 0–1. Returns null if the signal is
+ * untrustworthy (too few frames or not enough real motion).
+ */
+function buildSignal(
+  raw: (number | null)[],
+  smoothWindow: number,
+  minAmplitude: number,
+): { signal: number[]; amplitude: number } | null {
+  const sm = smooth(raw, smoothWindow)
+  const valid = sm.filter((v) => !Number.isNaN(v))
+  if (valid.length < 4) return null
+  const lo = percentile(valid, 10)
+  const hi = percentile(valid, 90)
+  const amplitude = hi - lo
+  if (amplitude < minAmplitude || amplitude <= 0) return null
+  const signal = sm.map((v) => (Number.isNaN(v) ? NaN : Math.max(0, Math.min(1, (v - lo) / amplitude))))
+  return { signal, amplitude }
+}
+
+/** Hysteresis state machine on a 0–1 signal: count a rep per full down→up cycle. */
+function countCycles(signal: number[], times: number[], cfg: RepCounterConfig): number {
+  let reps = 0
+  let state: 'up' | 'down' = 'up'
+  let downEnteredAt = 0
+  for (let i = 0; i < signal.length; i++) {
+    const v = signal[i]
+    if (Number.isNaN(v)) continue
+    if (state === 'up' && v > cfg.downLevel) {
+      state = 'down'
+      downEnteredAt = times[i] * 1000
+    } else if (state === 'down' && v < cfg.upLevel) {
+      if (times[i] * 1000 - downEnteredAt >= cfg.minDownMs) reps += 1
+      state = 'up'
+    }
+  }
+  return reps
+}
+
+// ---------------------------------------------------------------------------
+// Main entry
+// ---------------------------------------------------------------------------
 
 interface CountOptions {
   config?: Partial<RepCounterConfig>
@@ -184,13 +284,13 @@ export async function countReps(source: Blob | string, opts: CountOptions = {}):
     const duration = Number.isFinite(video.duration) ? video.duration : 0
     if (!duration) throw new Error('Could not read video duration.')
 
-    // Downscale frames to keep detection fast.
     const scale = Math.min(1, cfg.maxFrameSize / Math.max(video.videoWidth, video.videoHeight))
     canvas.width = Math.round(video.videoWidth * scale)
     canvas.height = Math.round(video.videoHeight * scale)
 
     const step = 1 / cfg.sampleFps
-    const rawAngles: (number | null)[] = []
+    const elbowDownRaw: (number | null)[] = []
+    const vertRaw: (number | null)[] = []
     const times: number[] = []
 
     for (let t = 0; t < duration; t += step) {
@@ -198,52 +298,54 @@ export async function countReps(source: Blob | string, opts: CountOptions = {}):
       await seek(video, t)
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
       const poses = await detector.estimatePoses(canvas, { maxPoses: 1, flipHorizontal: false })
-      const angle = poses[0] ? elbowAngle(poses[0].keypoints, cfg.minKeypointScore) : null
-      rawAngles.push(angle)
+      const keypoints = poses[0]?.keypoints
+      const angle = keypoints ? elbowAngle(keypoints, cfg.minKeypointScore) : null
+      const vert = keypoints ? verticalDownness(keypoints, cfg.minKeypointScore) : null
+      elbowDownRaw.push(angle == null ? null : 180 - angle)
+      vertRaw.push(vert)
       times.push(t)
       opts.onProgress?.({ progress: Math.min(1, t / duration), reps: 0 })
     }
 
-    const angles = smooth(rawAngles, cfg.smoothingWindow)
-    const { reps } = runStateMachine(angles, times, cfg)
+    const elbowSig = buildSignal(elbowDownRaw, cfg.smoothingWindow, cfg.minElbowSwingDeg)
+    const vertSig = buildSignal(vertRaw, cfg.smoothingWindow, cfg.minVerticalSwing)
 
-    const validFrames = rawAngles.filter((a) => a != null).length
-    const confidence = rawAngles.length ? validFrames / rawAngles.length : 0
+    let combined: number[] = []
+    let signalUsed: SignalUsed = 'none'
+    if (elbowSig && vertSig) {
+      combined = elbowSig.signal.map((e, i) => {
+        const v = vertSig.signal[i]
+        const vals = [e, v].filter((x) => !Number.isNaN(x))
+        return vals.length ? avg(vals) : NaN
+      })
+      signalUsed = 'both'
+    } else if (elbowSig) {
+      combined = elbowSig.signal
+      signalUsed = 'elbow'
+    } else if (vertSig) {
+      combined = vertSig.signal
+      signalUsed = 'vertical'
+    }
+
+    const reps = signalUsed === 'none' ? 0 : countCycles(combined, times, cfg)
+
+    const validFrames = times.filter((_, i) => elbowDownRaw[i] != null || vertRaw[i] != null).length
+    const confidence = times.length ? validFrames / times.length : 0
 
     opts.onProgress?.({ progress: 1, reps })
 
     return {
       reps,
       confidence,
-      lowConfidence: confidence < cfg.minValidFrameRatio,
-      angleSeries: angles,
-      framesAnalyzed: rawAngles.length,
+      lowConfidence: signalUsed === 'none' || confidence < cfg.minValidFrameRatio,
+      signalUsed,
+      signal: combined,
+      framesAnalyzed: times.length,
       durationSec: duration,
     }
   } finally {
     cleanup()
   }
-}
-
-/** Hysteresis state machine: count a rep on each full down→up cycle. */
-function runStateMachine(angles: number[], times: number[], cfg: RepCounterConfig): { reps: number } {
-  let reps = 0
-  let state: 'up' | 'down' = 'up'
-  let downEnteredAt = 0
-
-  for (let i = 0; i < angles.length; i++) {
-    const a = angles[i]
-    if (Number.isNaN(a)) continue
-    if (state === 'up' && a < cfg.downAngle) {
-      state = 'down'
-      downEnteredAt = times[i] * 1000
-    } else if (state === 'down' && a > cfg.upAngle) {
-      const heldMs = times[i] * 1000 - downEnteredAt
-      if (heldMs >= cfg.minDownMs) reps += 1
-      state = 'up'
-    }
-  }
-  return { reps }
 }
 
 function waitFor(el: HTMLMediaElement, event: string): Promise<void> {

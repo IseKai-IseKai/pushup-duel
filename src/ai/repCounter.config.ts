@@ -2,6 +2,13 @@
 // Rep counter tuning. Everything that affects how reps are counted lives here
 // so it's easy to dial in after watching a few real clips.
 //
+// The counter is ANGLE-AGNOSTIC: it combines two signals so it works whether
+// the phone is side-on OR right in front of you:
+//   1. elbow flexion (shoulder–elbow–wrist angle) — strong from the side
+//   2. vertical body travel (shoulders rising/falling, scale-normalized) —
+//      strong from the front / low angle
+// Each clip auto-picks whichever signal(s) actually show clean motion.
+//
 // The AI is a FIRST PASS, not a referee — the reviewer's manual count is the
 // source of truth. Tune these to get "close enough", then iterate.
 // ============================================================================
@@ -13,28 +20,37 @@ export interface RepCounterConfig {
   /** Longest edge (px) we downscale frames to before pose detection. */
   maxFrameSize: number
 
-  /** Minimum keypoint confidence (0–1) to trust a shoulder/elbow/wrist point. */
+  /** Minimum keypoint confidence (0–1) to trust a joint. */
   minKeypointScore: number
 
-  /**
-   * Elbow-angle hysteresis (degrees). Arms straight ≈ 180°, deep pushup ≈ 70–90°.
-   * We only flip to "down" below `downAngle` and back to "up" above `upAngle`.
-   * The gap between them rejects jitter so we don't double-count.
-   */
-  downAngle: number
-  upAngle: number
-
-  /** Moving-average window (in samples) used to smooth the angle signal. */
+  /** Moving-average window (in samples) used to smooth the signal. */
   smoothingWindow: number
 
   /**
+   * Hysteresis on the normalized 0–1 "down-ness" signal (0 = top of a pushup,
+   * 1 = bottom). We only flip to "down" above `downLevel` and back to "up"
+   * below `upLevel`. The gap rejects jitter so we don't double-count.
+   */
+  downLevel: number
+  upLevel: number
+
+  /**
    * Minimum time (ms) the body must stay "down" before an up-cross counts as a
-   * rep. Kills twitches where the angle briefly dips and recovers.
+   * rep. Kills twitches where the signal briefly dips and recovers.
    */
   minDownMs: number
 
   /**
-   * If fewer than this fraction of sampled frames produced a usable angle, we
+   * Amplitude gates — a signal is only trusted if its real motion exceeds the
+   * gate (otherwise it's noise and we ignore it).
+   *   elbow: peak-to-peak elbow angle, in degrees
+   *   vertical: peak-to-peak shoulder travel, in torso-length units
+   */
+  minElbowSwingDeg: number
+  minVerticalSwing: number
+
+  /**
+   * If fewer than this fraction of sampled frames produced a usable pose, we
    * flag the result as low-confidence so the UI nudges a manual review.
    */
   minValidFrameRatio: number
@@ -44,9 +60,11 @@ export const repCounterConfig: RepCounterConfig = {
   sampleFps: 12,
   maxFrameSize: 256,
   minKeypointScore: 0.3,
-  downAngle: 95,
-  upAngle: 150,
   smoothingWindow: 3,
-  minDownMs: 250,
+  downLevel: 0.62,
+  upLevel: 0.38,
+  minDownMs: 220,
+  minElbowSwingDeg: 28,
+  minVerticalSwing: 0.12,
   minValidFrameRatio: 0.35,
 }

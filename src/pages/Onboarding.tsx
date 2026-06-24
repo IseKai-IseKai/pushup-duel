@@ -51,7 +51,7 @@ export default function Onboarding() {
         />
         {error && <p className="text-sm text-bad">{error}</p>}
         <Button type="submit" disabled={loading || name.trim().length < 1} fullWidth>
-          {loading ? 'Saving…' : "Let's go 🔥"}
+          {loading ? 'Saving…' : 'Enter the arena'}
         </Button>
       </form>
 

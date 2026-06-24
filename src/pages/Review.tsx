@@ -7,6 +7,7 @@ import { friendlyDate } from '../lib/date'
 import VideoPlayer from '../components/VideoPlayer'
 import Avatar from '../components/Avatar'
 import { Button, Card, Spinner } from '../components/ui'
+import { ArrowLeftIcon, CheckIcon, FlagIcon } from '../components/icons'
 
 export default function Review() {
   const { sessionId } = useParams<{ sessionId: string }>()
@@ -97,7 +98,6 @@ export default function Review() {
   if (!session) {
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center gap-4 p-6 text-center">
-        <div className="text-5xl">🤔</div>
         <p className="font-semibold">{error ?? 'Clip not found.'}</p>
         <Button variant="surface" onClick={() => navigate('/')}>
           Back home
@@ -111,8 +111,11 @@ export default function Review() {
   return (
     <div className="mx-auto flex min-h-dvh max-w-md flex-col">
       <header className="safe-top flex items-center justify-between px-4 py-3">
-        <button onClick={() => navigate('/')} className="text-sm font-semibold text-ink-dim">
-          ← Close
+        <button
+          onClick={() => navigate('/')}
+          className="inline-flex items-center gap-1 text-sm font-semibold text-ink-dim"
+        >
+          <ArrowLeftIcon size={16} /> Close
         </button>
         <h1 className="text-base font-bold">Review the set</h1>
         <div className="w-12" />
@@ -140,8 +143,8 @@ export default function Review() {
               <p className="text-xs font-semibold tracking-wide text-ink-faint uppercase">AI estimate</p>
               <p className="text-sm text-ink-dim">Scrub the clip and set the real count.</p>
             </div>
-            <span className="rounded-full bg-surface-2 px-3 py-1 text-sm font-bold text-ink-dim">
-              🤖 {session.rep_count_ai}
+            <span className="tnum rounded-full bg-surface-2 px-3 py-1 text-sm font-bold text-ink-dim">
+              AI {session.rep_count_ai}
             </span>
           </div>
 
@@ -153,7 +156,7 @@ export default function Review() {
                 inputMode="numeric"
                 value={count}
                 onChange={(e) => setCount(Math.max(0, Math.min(999, Number(e.target.value) || 0)))}
-                className="w-28 bg-transparent text-center text-6xl font-black text-ink outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+                className="tnum w-28 bg-transparent text-center text-6xl font-black text-ink outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
               />
               <span className="text-xs tracking-wide text-ink-faint uppercase">
                 official reps {edited && '· edited'}
@@ -167,15 +170,17 @@ export default function Review() {
 
         {isOwnClip ? (
           <Card className="p-4 text-center text-sm text-ink-dim">
-            This is your own set — your brother confirms it. You can’t review your own clips. 😉
+            This is your own set — your brother confirms it. You can’t review your own clips.
           </Card>
         ) : (
           <div className="mt-auto flex flex-col gap-3">
             <Button variant="volt" fullWidth disabled={saving !== null} onClick={approve}>
-              {saving === 'approve' ? 'Saving…' : edited ? `✓ Approve ${count} reps` : `✓ Approve — looks right`}
+              <CheckIcon size={18} />
+              {saving === 'approve' ? 'Saving…' : edited ? `Approve ${count} reps` : 'Approve — looks right'}
             </Button>
             <Button variant="danger" fullWidth disabled={saving !== null} onClick={dispute}>
-              {saving === 'dispute' ? 'Saving…' : '🚩 Dispute — make him re-record'}
+              <FlagIcon size={18} />
+              {saving === 'dispute' ? 'Saving…' : 'Dispute — make him re-record'}
             </Button>
             <p className="text-center text-xs text-ink-faint">
               Disputing clears the count and asks {author?.display_name ?? 'him'} to record a cleaner set.
