@@ -4,13 +4,16 @@ import { supabase } from '../lib/supabase'
 import Logo from '../components/Logo'
 import { Button } from '../components/ui'
 
+type Phase = 'email' | 'code'
+
 export default function Login() {
+  const [phase, setPhase] = useState<Phase>('email')
   const [email, setEmail] = useState('')
-  const [sent, setSent] = useState(false)
+  const [code, setCode] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  async function handleSubmit(e: FormEvent) {
+  async function sendLink(e: FormEvent) {
     e.preventDefault()
     setError(null)
     setLoading(true)
@@ -20,7 +23,21 @@ export default function Login() {
     })
     setLoading(false)
     if (error) setError(error.message)
-    else setSent(true)
+    else setPhase('code')
+  }
+
+  async function verifyCode(e: FormEvent) {
+    e.preventDefault()
+    setError(null)
+    setLoading(true)
+    const { error } = await supabase.auth.verifyOtp({
+      email: email.trim(),
+      token: code.trim(),
+      type: 'email',
+    })
+    setLoading(false)
+    // On success, AuthProvider's onAuthStateChange takes over and routes onward.
+    if (error) setError(error.message)
   }
 
   return (
@@ -37,23 +54,8 @@ export default function Login() {
         </div>
       </div>
 
-      {sent ? (
-        <div className="animate-pop rounded-2xl border border-line bg-surface p-6 text-center">
-          <div className="text-4xl">📬</div>
-          <h2 className="mt-3 text-lg font-bold">Check your email</h2>
-          <p className="mt-1 text-sm text-ink-dim">
-            We sent a magic link to <span className="text-ink">{email}</span>. Tap it on this device to
-            jump in.
-          </p>
-          <button
-            onClick={() => setSent(false)}
-            className="mt-4 text-sm font-semibold text-volt"
-          >
-            Use a different email
-          </button>
-        </div>
-      ) : (
-        <form onSubmit={handleSubmit} className="flex flex-col gap-3">
+      {phase === 'email' ? (
+        <form onSubmit={sendLink} className="flex flex-col gap-3">
           <label className="text-sm font-semibold text-ink-dim" htmlFor="email">
             Email
           </label>
@@ -70,11 +72,48 @@ export default function Login() {
           />
           {error && <p className="text-sm text-bad">{error}</p>}
           <Button type="submit" disabled={loading || !email} fullWidth>
-            {loading ? 'Sending…' : 'Send magic link'}
+            {loading ? 'Sending…' : 'Send my sign-in code'}
           </Button>
           <p className="text-center text-xs text-ink-faint">
-            No password. We email you a one-tap sign-in link.
+            No password. We email you a 6-digit code (and a one-tap link).
           </p>
+        </form>
+      ) : (
+        <form onSubmit={verifyCode} className="animate-pop flex flex-col gap-3">
+          <div className="rounded-2xl border border-line bg-surface p-4 text-center">
+            <div className="text-3xl">📬</div>
+            <h2 className="mt-2 text-lg font-bold">Check your email</h2>
+            <p className="mt-1 text-sm text-ink-dim">
+              We sent a 6-digit code to <span className="text-ink">{email}</span>. Enter it below — or
+              tap the link in the email if you’re on this same device.
+            </p>
+          </div>
+          <input
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            pattern="[0-9]*"
+            maxLength={6}
+            required
+            value={code}
+            onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+            placeholder="123456"
+            className="rounded-2xl border border-line bg-surface px-4 py-4 text-center text-2xl font-bold tracking-[0.4em] text-ink outline-none placeholder:text-ink-faint focus:border-flame"
+          />
+          {error && <p className="text-sm text-bad">{error}</p>}
+          <Button type="submit" disabled={loading || code.length < 6} fullWidth>
+            {loading ? 'Verifying…' : 'Enter the duel 🔥'}
+          </Button>
+          <button
+            type="button"
+            onClick={() => {
+              setPhase('email')
+              setCode('')
+              setError(null)
+            }}
+            className="text-center text-sm font-semibold text-volt"
+          >
+            Use a different email
+          </button>
         </form>
       )}
     </div>
