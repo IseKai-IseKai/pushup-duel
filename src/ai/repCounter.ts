@@ -57,6 +57,33 @@ export function preloadDetector(): void {
   })
 }
 
+/**
+ * Loads MoveNet and runs one inference on a blank frame — proves the model
+ * actually initializes and runs in this browser. Used for diagnostics.
+ */
+export async function selfTest(): Promise<{ backend: string; ran: boolean }> {
+  const detector = await getDetector()
+  const c = document.createElement('canvas')
+  c.width = 192
+  c.height = 192
+  await detector.estimatePoses(c, { maxPoses: 1 })
+  return { backend: tf.getBackend(), ran: true }
+}
+
+/**
+ * Pure rep-counting from a series of elbow angles (degrees) + sample times
+ * (seconds). Exposed so the exact counting logic is testable without a video.
+ */
+export function countFromAngleSeries(
+  angles: number[],
+  times: number[],
+  config: Partial<RepCounterConfig> = {},
+): number {
+  const cfg = { ...repCounterConfig, ...config }
+  const smoothed = smooth(angles, cfg.smoothingWindow)
+  return runStateMachine(smoothed, times, cfg).reps
+}
+
 interface XY {
   x: number
   y: number
