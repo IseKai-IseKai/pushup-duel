@@ -53,6 +53,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [loadProfile])
 
+  // When you come back to the app (refocus the tab / reconnect), nudge a
+  // session check so an access token that expired while backgrounded gets
+  // refreshed — any change flows through onAuthStateChange above. Keeps you
+  // signed in on the web version without surprise logouts.
+  useEffect(() => {
+    const revalidate = () => {
+      if (document.visibilityState === 'visible') void supabase.auth.getSession()
+    }
+    document.addEventListener('visibilitychange', revalidate)
+    window.addEventListener('online', revalidate)
+    return () => {
+      document.removeEventListener('visibilitychange', revalidate)
+      window.removeEventListener('online', revalidate)
+    }
+  }, [])
+
   const refreshProfile = useCallback(async () => {
     await loadProfile(session?.user.id)
   }, [loadProfile, session])

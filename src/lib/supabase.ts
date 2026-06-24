@@ -22,9 +22,13 @@ export const supabase = createClient(
   anonKey || 'placeholder-anon-key',
   {
     auth: {
+      // Keep the session in localStorage and silently refresh it, so you stay
+      // signed in on each device (phone, laptop, desktop) until you sign out.
       persistSession: true,
       autoRefreshToken: true,
       detectSessionInUrl: true,
+      storage: typeof window !== 'undefined' ? window.localStorage : undefined,
+      flowType: 'pkce',
     },
   },
 )
