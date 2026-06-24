@@ -54,7 +54,7 @@ src/
   pages/           Login, Onboarding, Home, Record, Review, History, Settings
   sw.ts            service worker (offline shell + push handlers)
 api/               Vercel serverless: notify-opponent, send-reminders (cron)
-lib-server/        server-only web-push + Supabase service-role helpers
+  _lib/            server-only web-push + Supabase service-role helpers (not a route)
 supabase/schema.sql  tables, RLS, view, storage bucket + policies
 ```
 

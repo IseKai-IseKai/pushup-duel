@@ -1,7 +1,4 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
-import { createClient } from '@supabase/supabase-js'
-import { sendToSubscriptions, supabaseAdmin } from '../lib-server/webpush'
-import type { PushSubRow } from '../lib-server/webpush'
 
 // POST { fromName: string, reps: number }
 // Auth: Bearer <supabase access token> of the submitter.
@@ -13,38 +10,46 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const token = auth?.startsWith('Bearer ') ? auth.slice(7) : null
   if (!token) return res.status(401).json({ error: 'Missing token' })
 
-  // Identify the caller from their access token.
-  const anon = createClient(process.env.SUPABASE_URL || '', process.env.SUPABASE_SERVICE_ROLE_KEY || '')
-  const { data: userData, error: userErr } = await anon.auth.getUser(token)
-  if (userErr || !userData.user) return res.status(401).json({ error: 'Invalid token' })
-  const callerId = userData.user.id
+  try {
+    const { createClient } = await import('@supabase/supabase-js')
+    const { sendToSubscriptions, supabaseAdmin } = await import('./_lib/webpush')
+    type PushSubRow = import('./_lib/webpush').PushSubRow
 
-  const { fromName, reps } = (req.body ?? {}) as { fromName?: string; reps?: number }
+    // Identify the caller from their access token.
+    const anon = createClient(process.env.SUPABASE_URL || '', process.env.SUPABASE_SERVICE_ROLE_KEY || '')
+    const { data: userData, error: userErr } = await anon.auth.getUser(token)
+    if (userErr || !userData.user) return res.status(401).json({ error: 'Invalid token' })
+    const callerId = userData.user.id
 
-  const admin = supabaseAdmin()
+    const { fromName, reps } = (req.body ?? {}) as { fromName?: string; reps?: number }
 
-  // The opponent = the only other profile in this 2-person app.
-  const { data: others } = await admin.from('profiles').select('id').neq('id', callerId).limit(1)
-  const opponentId = others?.[0]?.id
-  if (!opponentId) return res.status(200).json({ sent: 0, note: 'no opponent yet' })
+    const admin = supabaseAdmin()
 
-  const { data: subs } = await admin
-    .from('push_subscriptions')
-    .select('id, endpoint, p256dh, auth')
-    .eq('user_id', opponentId)
+    // The opponent = the only other profile in this 2-person app.
+    const { data: others } = await admin.from('profiles').select('id').neq('id', callerId).limit(1)
+    const opponentId = others?.[0]?.id
+    if (!opponentId) return res.status(200).json({ sent: 0, note: 'no opponent yet' })
 
-  if (!subs || subs.length === 0) return res.status(200).json({ sent: 0 })
+    const { data: subs } = await admin
+      .from('push_subscriptions')
+      .select('id, endpoint, p256dh, auth')
+      .eq('user_id', opponentId)
 
-  const { sent, deadEndpoints } = await sendToSubscriptions(subs as PushSubRow[], {
-    title: '🏋️ Your move',
-    body: `${fromName ?? 'Your brother'} just logged ${reps ?? 0} pushups. Don’t get left behind.`,
-    url: '/',
-    tag: 'opponent-logged',
-  })
+    if (!subs || subs.length === 0) return res.status(200).json({ sent: 0 })
 
-  if (deadEndpoints.length) {
-    await admin.from('push_subscriptions').delete().in('endpoint', deadEndpoints)
+    const { sent, deadEndpoints } = await sendToSubscriptions(subs as PushSubRow[], {
+      title: '🏋️ Your move',
+      body: `${fromName ?? 'Your brother'} just logged ${reps ?? 0} pushups. Don’t get left behind.`,
+      url: '/',
+      tag: 'opponent-logged',
+    })
+
+    if (deadEndpoints.length) {
+      await admin.from('push_subscriptions').delete().in('endpoint', deadEndpoints)
+    }
+
+    return res.status(200).json({ sent })
+  } catch (e) {
+    return res.status(500).json({ error: e instanceof Error ? e.message : String(e) })
   }
-
-  return res.status(200).json({ sent })
 }
