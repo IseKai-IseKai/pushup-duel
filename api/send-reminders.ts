@@ -30,7 +30,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   if (!subs || subs.length === 0) return res.status(200).json({ sent: 0 })
 
-  const due = (subs as SubWithReminder[]).filter((s) => isDue(s.reminder_time!, s.reminder_tz || 'UTC'))
+  // On Vercel Hobby, crons only run once per day — so a single daily run nudges
+  // everyone who has reminders enabled (the exact per-user time can't be honored
+  // with one fire/day). On Pro, set REMINDER_PRECISE=1 and a frequent schedule
+  // (e.g. */15) in vercel.json to fire each person at their chosen local time.
+  const precise = process.env.REMINDER_PRECISE === '1'
+  const due = precise
+    ? (subs as SubWithReminder[]).filter((s) => isDue(s.reminder_time!, s.reminder_tz || 'UTC'))
+    : (subs as SubWithReminder[])
   if (due.length === 0) return res.status(200).json({ sent: 0, checked: subs.length })
 
   const { sent, deadEndpoints } = await sendToSubscriptions(due, {

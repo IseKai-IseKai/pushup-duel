@@ -144,15 +144,19 @@ Screen** → open it from the home screen.
 ## 5. Daily reminders (Vercel Cron)
 
 The app sends each person their daily nudge via a cron job defined in
-`vercel.json` (`/api/send-reminders` every 15 min; it only pushes to people
-whose chosen time has just passed, in their own timezone).
+`vercel.json`. The default schedule is `0 0 * * *` — **once a day at 00:00 UTC**
+(≈ 8 PM US-Eastern / 5 PM US-Pacific) — which is what Vercel's free **Hobby**
+plan allows (Hobby caps crons at once per day). On that single daily run,
+`/api/send-reminders` nudges everyone who has reminders enabled.
 
-- On **Vercel Pro**, the 15-minute schedule runs as-is.
-- On the **Hobby (free)** plan, Vercel limits crons to roughly **once per day**.
-  If you're on Hobby, your reminder will still fire — just within a wider window.
-  Upgrade to Pro for to-the-minute reminders, or change the schedule in
-  `vercel.json` to `0 20 * * *` (fires daily at 20:00 UTC) if you both want a
-  single fixed time.
+- **Change the time:** edit the `schedule` in `vercel.json`. It's UTC, so pick
+  the UTC time matching your evening (e.g. `0 1 * * *` = 8 PM US-Eastern in
+  winter). Push the change and Vercel redeploys.
+- **Want to-the-minute, per-person times?** That needs a frequent schedule
+  (e.g. `*/15 * * * *`), which requires **Vercel Pro**. On Pro: set the schedule
+  back to `*/15 * * * *` in `vercel.json` **and** add env var
+  `REMINDER_PRECISE=1` — then each person is nudged at their own chosen local
+  time from the Settings screen.
 
 The "🏋️ your brother just logged N pushups" push fires instantly on submit and
 works on any plan (it's not a cron — it's triggered by the app).
