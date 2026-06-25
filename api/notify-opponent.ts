@@ -21,7 +21,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (userErr || !userData.user) return res.status(401).json({ error: 'Invalid token' })
     const callerId = userData.user.id
 
-    const { fromName, reps } = (req.body ?? {}) as { fromName?: string; reps?: number }
+    const { title, body, url } = (req.body ?? {}) as { title?: string; body?: string; url?: string }
 
     const admin = supabaseAdmin()
 
@@ -38,10 +38,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!subs || subs.length === 0) return res.status(200).json({ sent: 0 })
 
     const { sent, deadEndpoints } = await sendToSubscriptions(subs as PushSubRow[], {
-      title: 'Your move',
-      body: `${fromName ?? 'Your brother'} just logged ${reps ?? 0} pushups. Don’t get left behind.`,
-      url: '/',
-      tag: 'opponent-logged',
+      title: title || 'Pushup Duel',
+      body: body || 'Your move.',
+      url: url || '/',
+      tag: 'pushup-duel',
     })
 
     if (deadEndpoints.length) {

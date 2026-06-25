@@ -179,7 +179,11 @@ export default function Record() {
     }
 
     // 4) Nudge the opponent (best-effort).
-    void notifyOpponent({ fromName: profile?.display_name ?? 'Your brother', reps })
+    void notifyOpponent({
+      title: 'Your move',
+      body: `${profile?.display_name ?? 'Your brother'} just logged ${reps} pushups. Don’t get left behind.`,
+      url: '/',
+    })
 
     setResult(counted)
     setMode('done')

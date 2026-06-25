@@ -14,6 +14,11 @@ import { effectiveReps } from '../lib/types'
 import type { Profile, Session } from '../lib/types'
 import Avatar from '../components/Avatar'
 import { Button, Card, EmptyState, Pill, Spinner } from '../components/ui'
+import Reactions from '../components/Reactions'
+import StakeBanner from '../components/StakeBanner'
+import RecordsCard from '../components/RecordsCard'
+import { computeRecords } from '../lib/achievements'
+import type { Reaction } from '../lib/types'
 import {
   CameraIcon,
   CheckIcon,
@@ -26,7 +31,7 @@ import {
 
 export default function Home() {
   const { user } = useAuth()
-  const { loading, error, me, opponent, sessions } = useArena()
+  const { loading, error, me, opponent, sessions, reactions, stakes } = useArena()
   const navigate = useNavigate()
 
   if (loading) {
@@ -56,6 +61,15 @@ export default function Home() {
     : []
   const myPending = pendingCount(sessions, me.id)
 
+  // Records that today's effort just set/tied (records include today's sets).
+  const rec = computeRecords(sessions, me.id)
+  const myTodaySets = sessions.filter((s) => s.user_id === me.id && s.session_date === today)
+  const todayBestSet = myTodaySets.reduce((m, s) => Math.max(m, effectiveReps(s)), 0)
+  const milestones: string[] = []
+  if (todayBestSet > 0 && todayBestSet >= rec.bestSet) milestones.push(`Best set ever — ${todayBestSet} reps`)
+  if (myToday > 0 && myToday >= rec.bestDay && myToday !== todayBestSet)
+    milestones.push(`Biggest day ever — ${myToday} reps`)
+
   return (
     <div className="flex flex-col gap-5">
       <header className="flex items-center justify-between">
@@ -68,7 +82,18 @@ export default function Home() {
         <Avatar profile={me} size={42} ring="flame" />
       </header>
 
+      {milestones.length > 0 && (
+        <Card className="border-win/40 bg-win/10 p-4">
+          <p className="flex items-center gap-2 text-sm font-bold text-win">
+            <CrownIcon size={18} /> New record today!
+          </p>
+          <p className="mt-1 text-sm text-ink">{milestones.join(' · ')}</p>
+        </Card>
+      )}
+
       <WeekBanner me={me} opponent={opponent} leaderId={weekLeader} week={week} />
+
+      <StakeBanner stakes={stakes} userId={me.id} />
 
       {opponent ? (
         <VersusCard
@@ -92,6 +117,8 @@ export default function Home() {
         {myToday > 0 ? <PlusIcon size={18} /> : <CameraIcon size={18} />}
         {myToday > 0 ? 'Log another set' : 'Record today’s set'}
       </Button>
+
+      <RecordsCard sessions={sessions} userId={me.id} />
 
       {toReview.length > 0 && (
         <section className="flex flex-col gap-2">
@@ -117,7 +144,7 @@ export default function Home() {
         </Card>
       )}
 
-      <TodaySets sessions={sessions} me={me} opponent={opponent} myId={user?.id} />
+      <TodaySets sessions={sessions} me={me} opponent={opponent} reactions={reactions} myId={user?.id} />
     </div>
   )
 }
@@ -280,11 +307,13 @@ function TodaySets({
   sessions,
   me,
   opponent,
+  reactions,
   myId,
 }: {
   sessions: Session[]
   me: Profile
   opponent: Profile | null
+  reactions: Reaction[]
   myId?: string
 }) {
   const today = todayStr()
@@ -301,21 +330,24 @@ function TodaySets({
     <section className="flex flex-col gap-2">
       <SectionTitle>Today’s sets</SectionTitle>
       {todays.map((s) => (
-        <Card key={s.id} className="flex items-center gap-3 p-3">
-          <span
-            className="h-2.5 w-2.5 shrink-0 rounded-full"
-            style={{ background: s.user_id === myId ? 'var(--color-flame)' : 'var(--color-volt)' }}
-          />
-          <div className="flex-1">
-            <p className="text-sm font-semibold">{nameFor(s.user_id)}</p>
-            <p className="text-xs text-ink-dim">
-              {new Date(s.created_at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}
-            </p>
+        <Card key={s.id} className="flex flex-col gap-2.5 p-3">
+          <div className="flex items-center gap-3">
+            <span
+              className="h-2.5 w-2.5 shrink-0 rounded-full"
+              style={{ background: s.user_id === myId ? 'var(--color-flame)' : 'var(--color-volt)' }}
+            />
+            <div className="flex-1">
+              <p className="text-sm font-semibold">{nameFor(s.user_id)}</p>
+              <p className="text-xs text-ink-dim">
+                {new Date(s.created_at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}
+              </p>
+            </div>
+            <div className="text-right">
+              <p className="tnum text-lg font-black">{effectiveReps(s)}</p>
+              <StatusPill status={s.status} reviewed={s.rep_count_final != null} />
+            </div>
           </div>
-          <div className="text-right">
-            <p className="tnum text-lg font-black">{effectiveReps(s)}</p>
-            <StatusPill status={s.status} reviewed={s.rep_count_final != null} />
-          </div>
+          <Reactions sessionId={s.id} reactions={reactions} me={me} />
         </Card>
       ))}
     </section>

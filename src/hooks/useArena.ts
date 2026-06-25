@@ -1,21 +1,23 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../context/AuthContext'
-import type { Profile, Session } from '../lib/types'
+import type { Profile, Reaction, Session, Stake } from '../lib/types'
 
 export interface ArenaData {
   loading: boolean
   error: string | null
   profiles: Profile[]
   sessions: Session[]
+  reactions: Reaction[]
+  stakes: Stake[]
   me: Profile | null
   opponent: Profile | null
   reload: () => Promise<void>
 }
 
 /**
- * Loads every profile + session (it's a 2-person arena, so "all" is tiny) and
- * keeps `sessions` live via Realtime. Returns convenient `me`/`opponent` refs.
+ * Loads every profile + session + reaction + stake (it's a 2-person arena, so
+ * "all" is tiny) and keeps them live via Realtime.
  */
 export function useArena(): ArenaData {
   const { user } = useAuth()
@@ -23,18 +25,24 @@ export function useArena(): ArenaData {
   const [error, setError] = useState<string | null>(null)
   const [profiles, setProfiles] = useState<Profile[]>([])
   const [sessions, setSessions] = useState<Session[]>([])
+  const [reactions, setReactions] = useState<Reaction[]>([])
+  const [stakes, setStakes] = useState<Stake[]>([])
 
   const reload = useCallback(async () => {
     setError(null)
-    const [{ data: profs, error: pErr }, { data: sess, error: sErr }] = await Promise.all([
+    const [profs, sess, reacts, stks] = await Promise.all([
       supabase.from('profiles').select('*').order('created_at'),
       supabase.from('sessions').select('*').order('created_at', { ascending: false }),
+      supabase.from('reactions').select('*'),
+      supabase.from('stakes').select('*'),
     ])
-    if (pErr || sErr) {
-      setError((pErr ?? sErr)?.message ?? 'Failed to load.')
+    if (profs.error || sess.error) {
+      setError((profs.error ?? sess.error)?.message ?? 'Failed to load.')
     } else {
-      setProfiles(profs ?? [])
-      setSessions(sess ?? [])
+      setProfiles(profs.data ?? [])
+      setSessions(sess.data ?? [])
+      setReactions(reacts.data ?? [])
+      setStakes(stks.data ?? [])
     }
     setLoading(false)
   }, [])
@@ -44,16 +52,14 @@ export function useArena(): ArenaData {
     void reload()
   }, [reload])
 
-  // Live updates: any insert/update/delete on sessions refreshes the list.
   useEffect(() => {
     const channel = supabase
-      .channel('arena-sessions')
+      .channel('arena')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'sessions' }, (payload) => {
         setSessions((prev) => {
           if (payload.eventType === 'INSERT') {
             const row = payload.new as Session
-            if (prev.some((s) => s.id === row.id)) return prev
-            return [row, ...prev]
+            return prev.some((s) => s.id === row.id) ? prev : [row, ...prev]
           }
           if (payload.eventType === 'UPDATE') {
             const row = payload.new as Session
@@ -66,8 +72,26 @@ export function useArena(): ArenaData {
           return prev
         })
       })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'reactions' }, (payload) => {
+        setReactions((prev) => {
+          if (payload.eventType === 'INSERT') {
+            const row = payload.new as Reaction
+            return prev.some((r) => r.id === row.id) ? prev : [...prev, row]
+          }
+          if (payload.eventType === 'DELETE') {
+            const old = payload.old as Reaction
+            return prev.filter((r) => r.id !== old.id)
+          }
+          return prev
+        })
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'stakes' }, () => {
+        supabase
+          .from('stakes')
+          .select('*')
+          .then(({ data }) => data && setStakes(data))
+      })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, () => {
-        // Profiles change rarely (name/avatar); just refetch them.
         supabase
           .from('profiles')
           .select('*')
@@ -84,5 +108,5 @@ export function useArena(): ArenaData {
   const me = profiles.find((p) => p.id === user?.id) ?? null
   const opponent = profiles.find((p) => p.id !== user?.id) ?? null
 
-  return { loading, error, profiles, sessions, me, opponent, reload }
+  return { loading, error, profiles, sessions, reactions, stakes, me, opponent, reload }
 }

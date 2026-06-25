@@ -143,3 +143,16 @@ export const ShieldIcon = (p: IconProps) => (
     <path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3Z" />
   </svg>
 )
+
+export const ChatIcon2 = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-4 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z" />
+  </svg>
+)
+
+export const MedalIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <circle cx="12" cy="14" r="6" />
+    <path d="M9 8.5 6.5 3M15 8.5 17.5 3M12 11.5l.9 1.8 2 .3-1.45 1.4.35 2L12 16l-1.8.95.35-2L9.1 13.6l2-.3.9-1.8Z" />
+  </svg>
+)

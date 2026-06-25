@@ -34,6 +34,11 @@ export function startOfWeek(d: Date = new Date()): Date {
   return x
 }
 
+/** Monday's local date string (YYYY-MM-DD) for the week containing `d`. */
+export function weekStartStr(d: Date = new Date()): string {
+  return toLocalDateStr(startOfWeek(d))
+}
+
 /** Returns the Mon–Sun date strings for the week containing `d`. */
 export function weekDates(d: Date = new Date()): string[] {
   const start = startOfWeek(d)

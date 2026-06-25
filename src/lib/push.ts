@@ -99,12 +99,13 @@ export async function unsubscribePush(): Promise<void> {
 }
 
 /**
- * Fire the "🏋️ <brother> just logged N pushups — your move" push.
- * Best-effort: failures are swallowed so they never block submitting a set.
+ * Send a push to the other brother (custom title/body/url). Best-effort:
+ * failures are swallowed so they never block the action that triggered it.
  */
 export async function notifyOpponent(payload: {
-  fromName: string
-  reps: number
+  title: string
+  body: string
+  url?: string
 }): Promise<void> {
   try {
     const { data } = await supabase.auth.getSession()
@@ -116,6 +117,6 @@ export async function notifyOpponent(payload: {
       body: JSON.stringify(payload),
     })
   } catch {
-    // ignore — the push is a nice-to-have, not critical to the submit flow
+    // ignore — pushes are a nice-to-have, not critical to the flow
   }
 }

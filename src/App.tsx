@@ -11,6 +11,7 @@ import Record from './pages/Record'
 import History from './pages/History'
 import Settings from './pages/Settings'
 import Review from './pages/Review'
+import Banter from './pages/Banter'
 
 export default function App() {
   const { loading, session, profile } = useAuth()
@@ -46,6 +47,7 @@ export default function App() {
     <Routes>
       <Route element={<AppShell />}>
         <Route path="/" element={<Home />} />
+        <Route path="/banter" element={<Banter />} />
         <Route path="/record" element={<Record />} />
         <Route path="/history" element={<History />} />
         <Route path="/settings" element={<Settings />} />

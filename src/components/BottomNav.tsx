@@ -1,19 +1,13 @@
 import type { ReactElement } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
 
-const tabs = [
-  { to: '/', label: 'Home', icon: HomeIcon },
-  { to: '/history', label: 'History', icon: ChartIcon },
-  { to: '/settings', label: 'Settings', icon: GearIcon },
-]
-
 export default function BottomNav() {
   const navigate = useNavigate()
   return (
     <nav className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/90 backdrop-blur-lg">
       <div className="relative mx-auto flex max-w-md items-end justify-around px-2 pt-1.5 pb-1.5">
-        <Tab {...tabs[0]} />
-        <Tab {...tabs[1]} />
+        <Tab to="/" label="Home" icon={HomeIcon} />
+        <Tab to="/banter" label="Banter" icon={MsgIcon} />
 
         {/* Center record FAB */}
         <button
@@ -25,9 +19,8 @@ export default function BottomNav() {
           <RecordIcon />
         </button>
 
-        <Tab {...tabs[2]} />
-        {/* spacer to balance the 4-cell + center layout */}
-        <div className="w-12" aria-hidden />
+        <Tab to="/history" label="History" icon={ChartIcon} />
+        <Tab to="/settings" label="Settings" icon={GearIcon} />
       </div>
     </nav>
   )
@@ -62,6 +55,13 @@ function ChartIcon() {
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
+    </svg>
+  )
+}
+function MsgIcon() {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-4 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z" />
     </svg>
   )
 }
