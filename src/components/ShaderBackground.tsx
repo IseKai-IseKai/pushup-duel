@@ -1,20 +1,59 @@
 import { useEffect, useRef } from 'react'
 
-// Interactive WebGL wallpaper behind the whole app. Five selectable styles
-// (?wp=1..5); each shares the same pointer-glow + tap-ripple interaction at a
-// calm ~5/10 intensity. Renders via rAF, and also on interaction so it appears
-// and responds in webviews that throttle requestAnimationFrame.
+// "Ember Flow" interactive wallpaper.
+// A domain-warped molten field: move to stir the flow and leave a glowing heat
+// trail; click to send a shockwave. Implemented with a two-pass WebGL engine —
+// a ping-pong framebuffer accumulates + decays the mouse heat trail, then the
+// scene pass renders the ember field sampling that trail.
+//
+// Ported from the Ember Flow shader (emberRamp + scene). Renders via rAF and
+// also on interaction so it appears in webviews that throttle rAF.
 
-const DEFAULT_VARIANT = 1 // which style ships by default (1..5)
+const VERT = `
+attribute vec2 a_pos;
+varying vec2 vUv;
+void main(){ vUv = a_pos * 0.5 + 0.5; gl_Position = vec4(a_pos, 0.0, 1.0); }
+`
 
-// Shared GLSL: uniforms, noise helpers, and the interaction layer (glow + ripples).
-const HEADER = `
+// Pass 1 — update the heat-trail buffer: decay previous heat (with upward
+// drift) and deposit along the segment the pointer travelled this frame.
+const TRAIL_FRAG = `
 precision highp float;
-uniform vec2  u_res;
-uniform float u_time;
-uniform vec2  u_mouse;
-uniform float u_motion;
-uniform vec3  u_ripples[6];
+varying vec2 vUv;
+uniform sampler2D uPrev;
+uniform vec2  uRes;
+uniform vec2  uMouse;     // 0..1, y-up
+uniform vec2  uPrevMouse;
+uniform float uPresent;
+uniform float uDecay;
+uniform float uDeposit;
+uniform float uRadius;    // px
+uniform vec2  uDrift;     // uv / frame
+float segDist(vec2 p, vec2 a, vec2 b){
+  vec2 pa = p - a, ba = b - a;
+  float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-4), 0.0, 1.0);
+  return length(pa - ba * h);
+}
+void main(){
+  float prev = texture2D(uPrev, vUv - uDrift).r * uDecay;
+  float d = segDist(vUv * uRes, uMouse * uRes, uPrevMouse * uRes);
+  float dep = uPresent * uDeposit * exp(-(d * d) / (2.0 * uRadius * uRadius));
+  gl_FragColor = vec4(min(prev + dep, 1.0), 0.0, 0.0, 1.0);
+}
+`
+
+// Pass 2 — the Ember Flow scene. Provides fbm/ripples/trailAt like the source
+// engine, then runs emberRamp + scene.
+const SCENE_FRAG = `
+precision highp float;
+varying vec2 vUv;
+uniform vec2  iResolution;
+uniform float iTime;
+uniform float iMotion;
+uniform vec2  iMouse;
+uniform float iMousePresent;
+uniform sampler2D uTrail;
+uniform vec3  uRipples[6];   // x, y, age (s); age < 0 = inactive
 
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float noise(vec2 p){
@@ -23,137 +62,77 @@ float noise(vec2 p){
   return mix(mix(hash(i + vec2(0.0,0.0)), hash(i + vec2(1.0,0.0)), u.x),
              mix(hash(i + vec2(0.0,1.0)), hash(i + vec2(1.0,1.0)), u.x), u.y);
 }
-float fbm(vec2 p){ float v = 0.0, a = 0.5; for (int i=0;i<5;i++){ v += a*noise(p); p*=2.0; a*=0.5; } return v; }
-
-// Pointer glow + click ripples — the interactive layer, ~5/10 intensity.
-vec3 interact(vec2 p, float agp, vec3 col){
-  vec2 m = vec2(u_mouse.x * agp, u_mouse.y);
-  float d = distance(p, m);
-  col += vec3(0.92, 0.42, 0.18) * exp(-d * 4.6) * 0.65;
-  col += vec3(0.12, 0.45, 0.55) * exp(-d * 7.2) * 0.28;
+float fbm(vec2 p){ float v = 0.0, a = 0.5; for (int i = 0; i < 5; i++){ v += a * noise(p); p *= 2.0; a *= 0.5; } return v; }
+float trailAt(vec2 uv){ return texture2D(uTrail, uv).r; }
+float ripples(vec2 uv, out vec2 rd){
+  float sum = 0.0; rd = vec2(0.0);
   for (int i = 0; i < 6; i++){
-    vec3 r = u_ripples[i];
+    vec3 r = uRipples[i];
     if (r.z < 0.0) continue;
-    vec2 rp = vec2(r.x * agp, r.y);
-    float rd = distance(p, rp);
-    float radius = r.z * 0.55;
-    float ring = exp(-pow((rd - radius) * 7.0, 2.0));
+    vec2 d = uv - r.xy;
+    float dist = length(d);
+    float radius = r.z * 0.6;
+    float ring = exp(-pow((dist - radius) * 7.0, 2.0));
     float fade = clamp(1.0 - r.z / 1.6, 0.0, 1.0);
-    col += vec3(0.35, 0.75, 0.9) * ring * fade * 0.7;
+    sum += ring * fade;
+    rd += normalize(d + 1e-5) * ring * fade;
   }
+  return sum;
+}
+
+vec3 emberRamp(float t){
+  t = clamp(t, 0.0, 1.0);
+  vec3 c0 = vec3(0.020, 0.008, 0.004);
+  vec3 c1 = vec3(0.32, 0.05, 0.02);
+  vec3 c2 = vec3(0.80, 0.20, 0.04);
+  vec3 c3 = vec3(1.0, 0.50, 0.12);
+  vec3 c4 = vec3(1.0, 0.80, 0.40);
+  vec3 c5 = vec3(1.0, 0.95, 0.82);
+  vec3 c = mix(c0, c1, smoothstep(0.0, 0.30, t));
+  c = mix(c, c2, smoothstep(0.26, 0.52, t));
+  c = mix(c, c3, smoothstep(0.48, 0.70, t));
+  c = mix(c, c4, smoothstep(0.66, 0.86, t));
+  c = mix(c, c5, smoothstep(0.85, 1.0, t));
+  return c;
+}
+vec3 scene(vec2 uv){
+  float asp = iResolution.x / iResolution.y;
+  vec2 q = (uv - 0.5); q.x *= asp;
+  float t = iTime * (0.05 + 0.12 * iMotion);
+  vec2 mq = vec2((iMouse.x - 0.5) * asp, (iMouse.y - 0.5));
+  vec2 toM = q - mq;
+  float md = length(toM);
+  float stir = iMousePresent * exp(-md * 2.6);
+  vec2 p = uv * 2.4;
+  vec2 w1 = vec2(fbm(p + vec2(0.0, t)), fbm(p + vec2(5.2, -t)));
+  w1 += stir * 0.9 * vec2(-toM.y, toM.x);
+  vec2 w2 = vec2(fbm(p + w1 * 1.7 + vec2(1.7, t * 1.25)), fbm(p + w1 * 1.7 + vec2(8.3, -t * 0.9)));
+  float v = fbm(p + w2 * 2.1 + vec2(0.0, t * 1.3));
+  vec2 rd; float rp = ripples(uv, rd);
+  v += rp * 0.28;
+  float heat = trailAt(uv);
+  v += heat * 0.42;
+  float e = smoothstep(0.34, 1.0, v);
+  vec3 col = emberRamp(e);
+  col *= 0.42 + 0.90 * e;
+  col += vec3(1.0, 0.58, 0.24) * rp * 0.8;
+  col += vec3(1.0, 0.50, 0.20) * heat * 0.6;
+  col += vec3(0.04, 0.015, 0.005);
   return col;
 }
-float vign(vec2 uv){ return 1.0 - 0.33 * pow(distance(uv, vec2(0.5)), 2.0); }
+void main(){
+  // Tame brightness + vignette so app content stays readable (~5/10).
+  vec3 col = scene(vUv) * 0.7;
+  col *= 1.0 - 0.30 * pow(distance(vUv, vec2(0.5)), 2.0);
+  gl_FragColor = vec4(col, 1.0);
+}
 `
 
-// 1 — Mesh gradient: smooth drifting color blobs (clean, modern).
-const V1 = `
-void main(){
-  vec2 uv = gl_FragCoord.xy / u_res.xy; float agp = u_res.x/u_res.y; vec2 p = vec2(uv.x*agp, uv.y);
-  float t = u_time * 0.06 * u_motion;
-  vec2 a = vec2(0.25 + 0.18*sin(t*1.1), 0.32 + 0.16*cos(t*0.9));
-  vec2 b = vec2(0.80 + 0.15*cos(t*0.8), 0.66 + 0.15*sin(t));
-  vec2 c = vec2(0.55 + 0.22*sin(t*0.6), 0.16 + 0.15*cos(t*1.3));
-  float wa = 1.0/(0.05 + pow(distance(uv,a),1.7));
-  float wb = 1.0/(0.05 + pow(distance(uv,b),1.7));
-  float wc = 1.0/(0.05 + pow(distance(uv,c),1.7));
-  float s = wa+wb+wc;
-  vec3 col = (vec3(0.13,0.10,0.32)*wa + vec3(0.03,0.20,0.27)*wb + vec3(0.24,0.07,0.20)*wc)/s;
-  col = mix(vec3(0.03,0.03,0.06), col, 0.92);
-  col = interact(p, agp, col);
-  gl_FragColor = vec4(col * vign(uv), 1.0);
-}`
+// trail config from the source file
+const TRAIL = { decay: 0.965, deposit: 0.5, radius: 22, drift: [0.0, 0.05] as const }
+const MOTION = 0.35
 
-// 2 — Aurora ribbons: flowing horizontal light bands.
-const V2 = `
-void main(){
-  vec2 uv = gl_FragCoord.xy / u_res.xy; float agp = u_res.x/u_res.y; vec2 p = vec2(uv.x*agp, uv.y);
-  float t = u_time * 0.12 * u_motion;
-  vec3 col = vec3(0.03,0.03,0.06);
-  for (int i = 0; i < 3; i++){
-    float fi = float(i);
-    float wob = fbm(vec2(uv.x*2.0 + fi, t*0.6 + fi)) * 0.22;
-    float yy = 0.40 + 0.18*fi + wob + 0.05*sin(uv.x*6.0 + t + fi*2.0);
-    float band = smoothstep(0.16, 0.0, abs(uv.y - yy));
-    vec3 ac = i==0 ? vec3(0.0,0.55,0.42) : i==1 ? vec3(0.10,0.32,0.62) : vec3(0.32,0.10,0.52);
-    col += ac * band * 0.45;
-  }
-  col = interact(p, agp, col);
-  gl_FragColor = vec4(col * vign(uv), 1.0);
-}`
-
-// 3 — Nebula: deep space, soft clouds + twinkling stars.
-const V3 = `
-void main(){
-  vec2 uv = gl_FragCoord.xy / u_res.xy; float agp = u_res.x/u_res.y; vec2 p = vec2(uv.x*agp, uv.y);
-  vec3 col = vec3(0.02,0.02,0.045);
-  float n  = fbm(p*3.0 + vec2(u_time*0.015*u_motion, 0.0));
-  float n2 = fbm(p*6.0 - vec2(0.0, u_time*0.02*u_motion));
-  col += vec3(0.11,0.04,0.24) * smoothstep(0.45,1.0,n);
-  col += vec3(0.02,0.11,0.22) * smoothstep(0.50,1.0,n2);
-  // round, soft stars (distance-to-cell-centre, not blocky cells)
-  vec2 gv = uv*vec2(agp,1.0)*70.0;
-  vec2 id = floor(gv); vec2 fv = fract(gv) - 0.5;
-  float h = hash(id);
-  float star = smoothstep(0.986,1.0,h) * smoothstep(0.38,0.0,length(fv)) * (0.55 + 0.45*sin(u_time*2.0 + h*40.0));
-  col += vec3(0.8,0.85,1.0) * star;
-  col = interact(p, agp, col);
-  gl_FragColor = vec4(col * vign(uv), 1.0);
-}`
-
-// 4 — Synthwave grid: glowing perspective floor + horizon sun.
-const V4 = `
-void main(){
-  vec2 uv = gl_FragCoord.xy / u_res.xy; float agp = u_res.x/u_res.y; vec2 p = vec2(uv.x*agp, uv.y);
-  float horizon = 0.6;
-  vec3 col = vec3(0.03,0.02,0.05);
-  if (uv.y < horizon){
-    float depth = horizon - uv.y;
-    float z = 0.18 / (depth + 0.03);
-    float speed = u_time * 0.3 * u_motion;
-    float gx = abs(fract((uv.x-0.5)*z*1.2) - 0.5) * 2.0;
-    float gz = abs(fract(z - speed) - 0.5) * 2.0;
-    float lx = pow(1.0 - gx, 10.0);
-    float lz = pow(1.0 - gz, 10.0);
-    col += (vec3(0.85,0.10,0.55)*lz + vec3(0.10,0.65,0.95)*lx) * smoothstep(0.0,0.5,depth) * 0.8;
-  } else {
-    float sky = (uv.y - horizon)/(1.0 - horizon);
-    col = mix(vec3(0.16,0.03,0.13), vec3(0.02,0.02,0.06), sky);
-    float sun = smoothstep(0.16, 0.0, distance(uv*vec2(agp,1.0), vec2(0.5*agp, horizon+0.10)));
-    col += vec3(0.95,0.35,0.45) * sun * 0.6;
-  }
-  col = interact(p, agp, col);
-  gl_FragColor = vec4(col * vign(uv), 1.0);
-}`
-
-// 5 — Topographic: clean flowing contour lines over a dark gradient.
-const V5 = `
-void main(){
-  vec2 uv = gl_FragCoord.xy / u_res.xy; float agp = u_res.x/u_res.y; vec2 p = vec2(uv.x*agp, uv.y);
-  float t = u_time * 0.07 * u_motion;
-  float v = fbm(p*2.6 + vec2(t, t*0.4));
-  float c = abs(fract(v*8.0) - 0.5) * 2.0;
-  float lines = pow(1.0 - c, 6.0);
-  vec3 base = mix(vec3(0.03,0.04,0.08), vec3(0.05,0.11,0.17), v);
-  vec3 col = base + vec3(0.10,0.42,0.52) * lines * 0.35;
-  col = interact(p, agp, col);
-  gl_FragColor = vec4(col * vign(uv), 1.0);
-}`
-
-const VARIANTS = [V1, V2, V3, V4, V5]
-const VERT = `attribute vec2 a_pos; void main(){ gl_Position = vec4(a_pos, 0.0, 1.0); }`
-
-interface Ripple {
-  x: number
-  y: number
-  start: number
-}
-
-function pickVariant(): number {
-  if (typeof window === 'undefined') return DEFAULT_VARIANT
-  const wp = parseInt(new URLSearchParams(window.location.search).get('wp') ?? '', 10)
-  return wp >= 1 && wp <= VARIANTS.length ? wp : DEFAULT_VARIANT
-}
+interface Ripple { x: number; y: number; start: number }
 
 export default function ShaderBackground() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -165,43 +144,68 @@ export default function ShaderBackground() {
     if (!gl) return
 
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const RENDER_SCALE = 0.6
+    const RENDER_SCALE = 0.55
     const FRAME_MS = 1000 / 30
-    const FRAG = HEADER + VARIANTS[pickVariant() - 1]
 
     const compile = (type: number, src: string) => {
       const sh = gl.createShader(type)!
       gl.shaderSource(sh, src)
       gl.compileShader(sh)
-      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
-        console.error('[ShaderBackground]', gl.getShaderInfoLog(sh))
-      }
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) console.error('[EmberFlow]', gl.getShaderInfoLog(sh))
       return sh
     }
-    const program = gl.createProgram()!
-    gl.attachShader(program, compile(gl.VERTEX_SHADER, VERT))
-    gl.attachShader(program, compile(gl.FRAGMENT_SHADER, FRAG))
-    gl.linkProgram(program)
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return
-    gl.useProgram(program)
+    const link = (frag: string) => {
+      const p = gl.createProgram()!
+      gl.attachShader(p, compile(gl.VERTEX_SHADER, VERT))
+      gl.attachShader(p, compile(gl.FRAGMENT_SHADER, frag))
+      gl.linkProgram(p)
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) console.error('[EmberFlow link]', gl.getProgramInfoLog(p))
+      return p
+    }
+    const trailProg = link(TRAIL_FRAG)
+    const sceneProg = link(SCENE_FRAG)
 
     const vbo = gl.createBuffer()
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo)
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
-    const aPos = gl.getAttribLocation(program, 'a_pos')
-    gl.enableVertexAttribArray(aPos)
-    gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0)
+    const bindPos = (prog: WebGLProgram) => {
+      const loc = gl.getAttribLocation(prog, 'a_pos')
+      gl.enableVertexAttribArray(loc)
+      gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0)
+    }
 
-    const uRes = gl.getUniformLocation(program, 'u_res')
-    const uTime = gl.getUniformLocation(program, 'u_time')
-    const uMouse = gl.getUniformLocation(program, 'u_mouse')
-    const uMotion = gl.getUniformLocation(program, 'u_motion')
-    const uRipples = gl.getUniformLocation(program, 'u_ripples[0]')
+    // ping-pong heat-trail targets
+    let W = 2
+    let H = 2
+    const makeTarget = (w: number, h: number) => {
+      const tex = gl.createTexture()!
+      gl.bindTexture(gl.TEXTURE_2D, tex)
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+      const fbo = gl.createFramebuffer()!
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0)
+      return { tex, fbo }
+    }
+    let pa = makeTarget(W, H)
+    let pb = makeTarget(W, H)
 
-    const mouse = { x: 0.5, y: 0.55, tx: 0.5, ty: 0.55 }
-    let ripples: Ripple[] = []
-    const t0 = performance.now()
-    const rippleBuf = new Float32Array(18)
+    const allocTargets = (w: number, h: number) => {
+      gl.bindTexture(gl.TEXTURE_2D, pa.tex)
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
+      gl.bindTexture(gl.TEXTURE_2D, pb.tex)
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
+      // clear both
+      for (const t of [pa, pb]) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo)
+        gl.clearColor(0, 0, 0, 1)
+        gl.clear(gl.COLOR_BUFFER_BIT)
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    }
 
     const resize = () => {
       const rect = canvas.getBoundingClientRect()
@@ -212,14 +216,75 @@ export default function ShaderBackground() {
       if (canvas.width !== w || canvas.height !== h) {
         canvas.width = w
         canvas.height = h
-        gl.viewport(0, 0, w, h)
+        W = w
+        H = h
+        allocTargets(w, h)
       }
     }
 
+    // pointer state (normalized, y-up)
+    const mouse = { x: 0.5, y: 0.55, tx: 0.5, ty: 0.55, px: 0.5, py: 0.55 }
+    let lastMoveAt = -1e9
+    let ripples: Ripple[] = []
+    const t0 = performance.now()
+    const rippleBuf = new Float32Array(18)
+
+    // uniforms
+    const tU = {
+      prev: gl.getUniformLocation(trailProg, 'uPrev'),
+      res: gl.getUniformLocation(trailProg, 'uRes'),
+      mouse: gl.getUniformLocation(trailProg, 'uMouse'),
+      prevMouse: gl.getUniformLocation(trailProg, 'uPrevMouse'),
+      present: gl.getUniformLocation(trailProg, 'uPresent'),
+      decay: gl.getUniformLocation(trailProg, 'uDecay'),
+      deposit: gl.getUniformLocation(trailProg, 'uDeposit'),
+      radius: gl.getUniformLocation(trailProg, 'uRadius'),
+      drift: gl.getUniformLocation(trailProg, 'uDrift'),
+    }
+    const sU = {
+      res: gl.getUniformLocation(sceneProg, 'iResolution'),
+      time: gl.getUniformLocation(sceneProg, 'iTime'),
+      motion: gl.getUniformLocation(sceneProg, 'iMotion'),
+      mouse: gl.getUniformLocation(sceneProg, 'iMouse'),
+      present: gl.getUniformLocation(sceneProg, 'iMousePresent'),
+      trail: gl.getUniformLocation(sceneProg, 'uTrail'),
+      ripples: gl.getUniformLocation(sceneProg, 'uRipples[0]'),
+    }
+
+    let lastFrame = performance.now()
     const draw = (now: number) => {
       resize()
-      mouse.x += (mouse.tx - mouse.x) * 0.12
-      mouse.y += (mouse.ty - mouse.y) * 0.12
+      const dt = Math.min(0.05, (now - lastFrame) / 1000) || 0.016
+      lastFrame = now
+
+      mouse.px = mouse.x
+      mouse.py = mouse.y
+      mouse.x += (mouse.tx - mouse.x) * 0.18
+      mouse.y += (mouse.ty - mouse.y) * 0.18
+      const present = reducedMotion ? 0 : Math.exp(-(now - lastMoveAt) / 1200)
+
+      // ---- Pass 1: trail update (read pa -> write pb) ----
+      gl.bindFramebuffer(gl.FRAMEBUFFER, pb.fbo)
+      gl.viewport(0, 0, W, H)
+      gl.useProgram(trailProg)
+      bindPos(trailProg)
+      gl.activeTexture(gl.TEXTURE0)
+      gl.bindTexture(gl.TEXTURE_2D, pa.tex)
+      gl.uniform1i(tU.prev, 0)
+      gl.uniform2f(tU.res, W, H)
+      gl.uniform2f(tU.mouse, mouse.x, mouse.y)
+      gl.uniform2f(tU.prevMouse, mouse.px, mouse.py)
+      gl.uniform1f(tU.present, present > 0.02 ? 1.0 : 0.0)
+      gl.uniform1f(tU.decay, TRAIL.decay)
+      gl.uniform1f(tU.deposit, TRAIL.deposit)
+      gl.uniform1f(tU.radius, TRAIL.radius)
+      gl.uniform2f(tU.drift, TRAIL.drift[0] * dt, TRAIL.drift[1] * dt)
+      gl.drawArrays(gl.TRIANGLES, 0, 3)
+      const tmp = pa
+      pa = pb
+      pb = tmp
+
+      // ---- Pass 2: scene (samples pa) -> screen ----
       for (let i = 0; i < 6; i++) {
         const r = ripples[ripples.length - 6 + i]
         if (r) {
@@ -229,11 +294,19 @@ export default function ShaderBackground() {
           rippleBuf[i * 3 + 2] = age > 1.6 ? -1 : age
         } else rippleBuf[i * 3 + 2] = -1
       }
-      gl.uniform2f(uRes, canvas.width, canvas.height)
-      gl.uniform1f(uTime, (now - t0) / 1000)
-      gl.uniform2f(uMouse, mouse.x, mouse.y)
-      gl.uniform1f(uMotion, reducedMotion ? 0 : 1)
-      gl.uniform3fv(uRipples, rippleBuf)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+      gl.viewport(0, 0, W, H)
+      gl.useProgram(sceneProg)
+      bindPos(sceneProg)
+      gl.activeTexture(gl.TEXTURE0)
+      gl.bindTexture(gl.TEXTURE_2D, pa.tex)
+      gl.uniform1i(sU.trail, 0)
+      gl.uniform2f(sU.res, W, H)
+      gl.uniform1f(sU.time, (now - t0) / 1000)
+      gl.uniform1f(sU.motion, reducedMotion ? 0 : MOTION)
+      gl.uniform2f(sU.mouse, mouse.x, mouse.y)
+      gl.uniform1f(sU.present, present)
+      gl.uniform3fv(sU.ripples, rippleBuf)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
     }
 
@@ -245,10 +318,10 @@ export default function ShaderBackground() {
         draw(n)
       }
     }
-
     const onMove = (cx: number, cy: number) => {
       mouse.tx = cx / window.innerWidth
       mouse.ty = 1 - cy / window.innerHeight
+      lastMoveAt = performance.now()
       kick()
     }
     const onMouseMove = (e: MouseEvent) => onMove(e.clientX, e.clientY)
@@ -256,6 +329,7 @@ export default function ShaderBackground() {
     const addRipple = (cx: number, cy: number) => {
       ripples.push({ x: cx / window.innerWidth, y: 1 - cy / window.innerHeight, start: performance.now() })
       if (ripples.length > 6) ripples = ripples.slice(-6)
+      lastMoveAt = performance.now()
       kick()
     }
     const onClick = (e: MouseEvent) => addRipple(e.clientX, e.clientY)
@@ -275,7 +349,7 @@ export default function ShaderBackground() {
       draw(now)
     }
     raf = requestAnimationFrame(render)
-    const kicks = [50, 150, 400, 900].map((ms) => window.setTimeout(() => draw(performance.now()), ms))
+    const kicks = [60, 180, 400, 900].map((ms) => window.setTimeout(() => draw(performance.now()), ms))
 
     const onVisibility = () => {
       cancelAnimationFrame(raf)
