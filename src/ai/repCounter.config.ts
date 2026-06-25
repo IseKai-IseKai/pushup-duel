@@ -41,6 +41,12 @@ export interface RepCounterConfig {
   minDownMs: number
 
   /**
+   * Refractory period (ms) — minimum time between two counted reps. A real
+   * pushup takes well over this; it blocks rapid double-counts from noise.
+   */
+  minRepGapMs: number
+
+  /**
    * Amplitude gates — a signal is only trusted if its real motion exceeds the
    * gate (otherwise it's noise and we ignore it).
    *   elbow: peak-to-peak elbow angle, in degrees
@@ -63,7 +69,8 @@ export const repCounterConfig: RepCounterConfig = {
   smoothingWindow: 3,
   downLevel: 0.62,
   upLevel: 0.38,
-  minDownMs: 220,
+  minDownMs: 200,
+  minRepGapMs: 450,
   minElbowSwingDeg: 28,
   minVerticalSwing: 0.12,
   minValidFrameRatio: 0.35,

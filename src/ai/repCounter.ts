@@ -49,8 +49,10 @@ async function getDetector(): Promise<poseDetection.PoseDetector> {
     detectorPromise = (async () => {
       await tf.setBackend('webgl')
       await tf.ready()
+      // Thunder is notably more accurate than Lightning. We process clips
+      // offline (not realtime), so the extra inference cost is worth it.
       return poseDetection.createDetector(poseDetection.SupportedModels.MoveNet, {
-        modelType: poseDetection.movenet.modelType.SINGLEPOSE_LIGHTNING,
+        modelType: poseDetection.movenet.modelType.SINGLEPOSE_THUNDER,
       })
     })()
   }
@@ -205,31 +207,79 @@ function percentile(values: number[], p: number): number {
 }
 
 /**
- * Smooth a raw "down-ness" series, gate it by amplitude (reject still/noisy
- * clips), and normalize the survivors to 0–1. Returns null if the signal is
- * untrustworthy (too few frames or not enough real motion).
+ * Linearly fill NaN gaps (missed/low-confidence frames) so a few dropped poses
+ * don't break the rep cycle. Leading/trailing gaps clamp to the nearest value.
+ */
+function interpolateGaps(series: (number | null)[]): number[] {
+  const out = series.map((v) => (v == null || Number.isNaN(v) ? NaN : v))
+  const firstValid = out.findIndex((v) => !Number.isNaN(v))
+  if (firstValid === -1) return out
+  let lastValid = out.length - 1
+  while (lastValid >= 0 && Number.isNaN(out[lastValid])) lastValid--
+  for (let i = 0; i < firstValid; i++) out[i] = out[firstValid]
+  for (let i = lastValid + 1; i < out.length; i++) out[i] = out[lastValid]
+  let i = firstValid
+  while (i <= lastValid) {
+    if (!Number.isNaN(out[i])) {
+      i++
+      continue
+    }
+    const start = i - 1
+    let end = i
+    while (Number.isNaN(out[end])) end++
+    const a = out[start]
+    const b = out[end]
+    for (let j = start + 1; j < end; j++) out[j] = a + (b - a) * ((j - start) / (end - start))
+    i = end
+  }
+  return out
+}
+
+/** 3-tap median filter — kills single-frame keypoint jumps before smoothing. */
+function median3(arr: number[]): number[] {
+  const out = arr.slice()
+  for (let i = 1; i < arr.length - 1; i++) {
+    const a = arr[i - 1]
+    const b = arr[i]
+    const c = arr[i + 1]
+    out[i] = Math.max(Math.min(a, b), Math.min(Math.max(a, b), c))
+  }
+  return out
+}
+
+/**
+ * Clean a raw "down-ness" series (interpolate gaps → median → moving average),
+ * gate it by amplitude (reject still/noisy clips), and normalize to 0–1.
+ * Returns null if the signal is untrustworthy (too few frames / too little motion).
  */
 function buildSignal(
   raw: (number | null)[],
   smoothWindow: number,
   minAmplitude: number,
 ): { signal: number[]; amplitude: number } | null {
-  const sm = smooth(raw, smoothWindow)
-  const valid = sm.filter((v) => !Number.isNaN(v))
+  const valid = raw.filter((v) => v != null && !Number.isNaN(v))
   if (valid.length < 4) return null
-  const lo = percentile(valid, 10)
-  const hi = percentile(valid, 90)
+  const filled = interpolateGaps(raw)
+  const sm = smooth(median3(filled), smoothWindow)
+  const present = sm.filter((v) => !Number.isNaN(v))
+  if (present.length < 4) return null
+  const lo = percentile(present, 10)
+  const hi = percentile(present, 90)
   const amplitude = hi - lo
   if (amplitude < minAmplitude || amplitude <= 0) return null
   const signal = sm.map((v) => (Number.isNaN(v) ? NaN : Math.max(0, Math.min(1, (v - lo) / amplitude))))
   return { signal, amplitude }
 }
 
-/** Hysteresis state machine on a 0–1 signal: count a rep per full down→up cycle. */
+/**
+ * Hysteresis state machine on a 0–1 signal: count a rep per full down→up cycle,
+ * requiring a minimum "down" hold AND a refractory gap since the last rep.
+ */
 function countCycles(signal: number[], times: number[], cfg: RepCounterConfig): number {
   let reps = 0
   let state: 'up' | 'down' = 'up'
   let downEnteredAt = 0
+  let lastRepAt = -1e9
   for (let i = 0; i < signal.length; i++) {
     const v = signal[i]
     if (Number.isNaN(v)) continue
@@ -237,7 +287,11 @@ function countCycles(signal: number[], times: number[], cfg: RepCounterConfig): 
       state = 'down'
       downEnteredAt = times[i] * 1000
     } else if (state === 'down' && v < cfg.upLevel) {
-      if (times[i] * 1000 - downEnteredAt >= cfg.minDownMs) reps += 1
+      const tNow = times[i] * 1000
+      if (tNow - downEnteredAt >= cfg.minDownMs && tNow - lastRepAt >= cfg.minRepGapMs) {
+        reps += 1
+        lastRepAt = tNow
+      }
       state = 'up'
     }
   }

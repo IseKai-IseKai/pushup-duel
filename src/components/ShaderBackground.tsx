@@ -62,7 +62,7 @@ float noise(vec2 p){
   return mix(mix(hash(i + vec2(0.0,0.0)), hash(i + vec2(1.0,0.0)), u.x),
              mix(hash(i + vec2(0.0,1.0)), hash(i + vec2(1.0,1.0)), u.x), u.y);
 }
-float fbm(vec2 p){ float v = 0.0, a = 0.5; for (int i = 0; i < 5; i++){ v += a * noise(p); p *= 2.0; a *= 0.5; } return v; }
+float fbm(vec2 p){ float v = 0.0, a = 0.5; for (int i = 0; i < 3; i++){ v += a * noise(p); p *= 2.0; a *= 0.5; } return v; }
 float trailAt(vec2 uv){ return texture2D(uTrail, uv).r; }
 float ripples(vec2 uv, out vec2 rd){
   float sum = 0.0; rd = vec2(0.0);
@@ -71,9 +71,9 @@ float ripples(vec2 uv, out vec2 rd){
     if (r.z < 0.0) continue;
     vec2 d = uv - r.xy;
     float dist = length(d);
-    float radius = r.z * 0.6;
-    float ring = exp(-pow((dist - radius) * 7.0, 2.0));
-    float fade = clamp(1.0 - r.z / 1.6, 0.0, 1.0);
+    float radius = r.z * 0.42;                       // slower, gentler expansion
+    float ring = exp(-pow((dist - radius) * 3.4, 2.0)); // wider, softer ring
+    float fade = clamp(1.0 - r.z / 2.0, 0.0, 1.0);
     sum += ring * fade;
     rd += normalize(d + 1e-5) * ring * fade;
   }
@@ -109,14 +109,14 @@ vec3 scene(vec2 uv){
   vec2 w2 = vec2(fbm(p + w1 * 1.7 + vec2(1.7, t * 1.25)), fbm(p + w1 * 1.7 + vec2(8.3, -t * 0.9)));
   float v = fbm(p + w2 * 2.1 + vec2(0.0, t * 1.3));
   vec2 rd; float rp = ripples(uv, rd);
-  v += rp * 0.28;
+  v += rp * 0.07;
   float heat = trailAt(uv);
-  v += heat * 0.42;
+  v += heat * 0.30;
   float e = smoothstep(0.34, 1.0, v);
   vec3 col = emberRamp(e);
   col *= 0.42 + 0.90 * e;
-  col += vec3(1.0, 0.58, 0.24) * rp * 0.8;
-  col += vec3(1.0, 0.50, 0.20) * heat * 0.6;
+  col += vec3(1.0, 0.58, 0.24) * rp * 0.16;   // way calmer shockwave
+  col += vec3(1.0, 0.50, 0.20) * heat * 0.34; // calmer trail glow
   col += vec3(0.04, 0.015, 0.005);
   return col;
 }
@@ -128,8 +128,8 @@ void main(){
 }
 `
 
-// trail config from the source file
-const TRAIL = { decay: 0.965, deposit: 0.5, radius: 22, drift: [0.0, 0.05] as const }
+// trail config — softer + faster-fading than the source for a calm trail
+const TRAIL = { decay: 0.95, deposit: 0.26, radius: 34, drift: [0.0, 0.05] as const }
 const MOTION = 0.35
 
 interface Ripple { x: number; y: number; start: number }
@@ -144,7 +144,7 @@ export default function ShaderBackground() {
     if (!gl) return
 
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const RENDER_SCALE = 0.55
+    const RENDER_SCALE = 0.5
     const FRAME_MS = 1000 / 30
 
     const compile = (type: number, src: string) => {
@@ -168,8 +168,9 @@ export default function ShaderBackground() {
     const vbo = gl.createBuffer()
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo)
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
-    const bindPos = (prog: WebGLProgram) => {
-      const loc = gl.getAttribLocation(prog, 'a_pos')
+    const aTrail = gl.getAttribLocation(trailProg, 'a_pos')
+    const aScene = gl.getAttribLocation(sceneProg, 'a_pos')
+    const bindPos = (loc: number) => {
       gl.enableVertexAttribArray(loc)
       gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0)
     }
@@ -259,15 +260,15 @@ export default function ShaderBackground() {
 
       mouse.px = mouse.x
       mouse.py = mouse.y
-      mouse.x += (mouse.tx - mouse.x) * 0.18
-      mouse.y += (mouse.ty - mouse.y) * 0.18
+      mouse.x += (mouse.tx - mouse.x) * 0.12
+      mouse.y += (mouse.ty - mouse.y) * 0.12
       const present = reducedMotion ? 0 : Math.exp(-(now - lastMoveAt) / 1200)
 
       // ---- Pass 1: trail update (read pa -> write pb) ----
       gl.bindFramebuffer(gl.FRAMEBUFFER, pb.fbo)
       gl.viewport(0, 0, W, H)
       gl.useProgram(trailProg)
-      bindPos(trailProg)
+      bindPos(aTrail)
       gl.activeTexture(gl.TEXTURE0)
       gl.bindTexture(gl.TEXTURE_2D, pa.tex)
       gl.uniform1i(tU.prev, 0)
@@ -297,7 +298,7 @@ export default function ShaderBackground() {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null)
       gl.viewport(0, 0, W, H)
       gl.useProgram(sceneProg)
-      bindPos(sceneProg)
+      bindPos(aScene)
       gl.activeTexture(gl.TEXTURE0)
       gl.bindTexture(gl.TEXTURE_2D, pa.tex)
       gl.uniform1i(sU.trail, 0)
