@@ -10,6 +10,7 @@ import {
   unsubscribePush,
   updateReminderTime,
 } from '../lib/push'
+import { feedback, hapticsEnabled, setHapticsEnabled, setSoundEnabled, soundEnabled } from '../lib/feedback'
 import Avatar from '../components/Avatar'
 import { Button, Card } from '../components/ui'
 import { BellIcon } from '../components/icons'
@@ -183,6 +184,25 @@ export default function Settings() {
         )}
       </Card>
 
+      {/* Feedback */}
+      <Card className="p-4">
+        <h2 className="text-sm font-bold tracking-wide text-ink-dim uppercase">Feel</h2>
+        <div className="mt-3 flex flex-col gap-3">
+          <FeedbackToggle
+            label="Sound effects"
+            desc="Chimes on record, submit, and approve"
+            get={soundEnabled}
+            set={setSoundEnabled}
+          />
+          <FeedbackToggle
+            label="Haptics"
+            desc="Vibration on supported devices"
+            get={hapticsEnabled}
+            set={setHapticsEnabled}
+          />
+        </div>
+      </Card>
+
       {/* About */}
       <Card className="p-4">
         <h2 className="text-sm font-bold tracking-wide text-ink-dim uppercase">Scoring</h2>
@@ -197,6 +217,42 @@ export default function Settings() {
         Sign out
       </Button>
       <p className="pb-4 text-center text-xs text-ink-faint">Pushup Duel · v1.0</p>
+    </div>
+  )
+}
+
+function FeedbackToggle({
+  label,
+  desc,
+  get,
+  set,
+}: {
+  label: string
+  desc: string
+  get: () => boolean
+  set: (on: boolean) => void
+}) {
+  const [on, setOn] = useState(get())
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <div>
+        <p className="text-sm font-semibold">{label}</p>
+        <p className="text-xs text-ink-faint">{desc}</p>
+      </div>
+      <button
+        role="switch"
+        aria-checked={on}
+        aria-label={label}
+        onClick={() => {
+          const next = !on
+          setOn(next)
+          set(next)
+          if (next) feedback('tap', 12) // demo the thing you just enabled
+        }}
+        className={`relative h-6 w-11 shrink-0 rounded-full transition ${on ? 'bg-flame' : 'bg-surface-2'}`}
+      >
+        <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all ${on ? 'left-[22px]' : 'left-0.5'}`} />
+      </button>
     </div>
   )
 }

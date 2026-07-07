@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../context/AuthContext'
 import type { Profile, Session } from '../lib/types'
 import { friendlyDate } from '../lib/date'
 import VideoPlayer from '../components/VideoPlayer'
+import type { VideoPlayerHandle } from '../components/VideoPlayer'
+import { feedback } from '../lib/feedback'
 import Avatar from '../components/Avatar'
 import { Button, Card, Spinner } from '../components/ui'
 import { ArrowLeftIcon, CheckIcon, FlagIcon } from '../components/icons'
@@ -20,6 +22,20 @@ export default function Review() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState<'approve' | 'dispute' | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [slowMo, setSlowMo] = useState(false)
+  const playerRef = useRef<VideoPlayerHandle>(null)
+
+  const step = (delta: number) => {
+    const el = playerRef.current?.el
+    if (el) el.currentTime = Math.max(0, el.currentTime + delta)
+  }
+  const toggleSlowMo = () => {
+    const el = playerRef.current?.el
+    if (!el) return
+    const next = !slowMo
+    el.playbackRate = next ? 0.5 : 1
+    setSlowMo(next)
+  }
 
   useEffect(() => {
     let active = true
@@ -66,7 +82,10 @@ export default function Review() {
       .eq('id', session.id)
     setSaving(null)
     if (error) setError(error.message)
-    else navigate('/')
+    else {
+      feedback('win', 25)
+      navigate('/')
+    }
   }
 
   async function dispute() {
@@ -131,9 +150,22 @@ export default function Review() {
           </div>
         </div>
 
-        {/* Scrubbable clip */}
+        {/* Scrubbable clip + slow-mo / frame stepping for accurate counting */}
         <div className="overflow-hidden rounded-2xl border border-line bg-black">
-          <VideoPlayer path={session.video_path} className="aspect-[3/4] w-full object-contain" controls />
+          <VideoPlayer ref={playerRef} path={session.video_path} className="aspect-[3/4] w-full object-contain" controls />
+        </div>
+        <div className="-mt-1 flex items-center justify-center gap-2">
+          <PlaybackBtn onClick={() => step(-0.5)} label="Step back half a second">−0.5s</PlaybackBtn>
+          <button
+            onClick={toggleSlowMo}
+            aria-pressed={slowMo}
+            className={`rounded-full px-4 py-2 text-sm font-bold transition active:scale-95 ${
+              slowMo ? 'bg-volt text-bg' : 'bg-surface-2 text-ink-dim hover:text-ink'
+            }`}
+          >
+            {slowMo ? '0.5× slow-mo' : '1× speed'}
+          </button>
+          <PlaybackBtn onClick={() => step(0.5)} label="Step forward half a second">+0.5s</PlaybackBtn>
         </div>
 
         {/* AI estimate + manual override */}
@@ -189,6 +221,26 @@ export default function Review() {
         )}
       </div>
     </div>
+  )
+}
+
+function PlaybackBtn({
+  children,
+  label,
+  onClick,
+}: {
+  children: string
+  label: string
+  onClick: () => void
+}) {
+  return (
+    <button
+      onClick={onClick}
+      aria-label={label}
+      className="tnum rounded-full bg-surface-2 px-3.5 py-2 text-sm font-semibold text-ink-dim transition hover:text-ink active:scale-95"
+    >
+      {children}
+    </button>
   )
 }
 

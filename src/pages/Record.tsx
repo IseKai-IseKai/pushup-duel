@@ -10,6 +10,7 @@ import { todayStr } from '../lib/date'
 // weighs down the app shell, only the Record flow.
 import type { ProgressInfo, RepCountResult } from '../ai/repCounter'
 import { notifyOpponent } from '../lib/push'
+import { feedback } from '../lib/feedback'
 import { Button, Card } from '../components/ui'
 import FramingGuide from '../components/FramingGuide'
 import { ArrowLeftIcon, CameraIcon, CheckIcon, FlipCameraIcon, ImageIcon, RetakeIcon } from '../components/icons'
@@ -114,6 +115,7 @@ export default function Record() {
       setMode('preview')
     }
     recorder.start()
+    feedback('tap', 15)
     recorderRef.current = recorder
     setRecording(true)
     setElapsed(0)
@@ -203,6 +205,7 @@ export default function Record() {
       url: '/',
     })
 
+    feedback('success', 25)
     setResult(counted)
     setMode('done')
   }

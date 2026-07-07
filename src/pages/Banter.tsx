@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext'
 import { useArena } from '../hooks/useArena'
 import { useBanter } from '../hooks/useBanter'
 import { sendMessage } from '../lib/social'
+import { feedback } from '../lib/feedback'
 import Avatar from '../components/Avatar'
 import { EmptyState, Spinner } from '../components/ui'
 
@@ -36,6 +37,7 @@ export default function Banter() {
       setSendError(offline ? 'You’re offline — your message is still in the box.' : (error ?? 'Couldn’t send. Try again.'))
       return
     }
+    feedback('tap', 8)
     append(message) // show it instantly; the realtime echo dedupes by id
   }
 

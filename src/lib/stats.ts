@@ -82,6 +82,25 @@ export function weeklyWinner(sessions: Session[], userIds: string[], ref = new D
   return standings[0].userId
 }
 
+export interface WeekRecap {
+  myTotal: number
+  oppTotal: number
+  winnerId: string | null
+}
+
+/** Last week's Mon-Sun result — for the Monday-morning recap card. */
+export function lastWeekRecap(sessions: Session[], myId: string, oppId: string): WeekRecap {
+  const ref = new Date()
+  ref.setDate(ref.getDate() - 7)
+  const ids = [myId, oppId]
+  const totals = weeklyTotals(sessions, ids, ref)
+  return {
+    myTotal: totals[0]?.total ?? 0,
+    oppTotal: totals[1]?.total ?? 0,
+    winnerId: weeklyWinner(sessions, ids, ref),
+  }
+}
+
 /** Count of the user's sessions still awaiting the other person's review. */
 export function pendingCount(sessions: Session[], userId: string): number {
   return sessions.filter((s) => s.user_id === userId && s.status === 'pending').length

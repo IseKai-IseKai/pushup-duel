@@ -166,3 +166,11 @@ export const FlipCameraIcon = (p: IconProps) => (
     <path d="M15.5 16.5v-2.6h-2.6" />
   </svg>
 )
+
+export const TargetIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <circle cx="12" cy="12" r="9" />
+    <circle cx="12" cy="12" r="5" />
+    <circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none" />
+  </svg>
+)
