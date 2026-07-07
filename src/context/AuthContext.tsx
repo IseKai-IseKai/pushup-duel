@@ -26,8 +26,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setProfile(null)
       return
     }
-    const { data } = await supabase.from('profiles').select('*').eq('id', userId).maybeSingle()
-    setProfile(data ?? null)
+    try {
+      const { data } = await supabase.from('profiles').select('*').eq('id', userId).maybeSingle()
+      setProfile(data ?? null)
+    } catch {
+      // Network hiccup — keep whatever profile we had; never leave the splash stuck.
+    }
   }, [])
 
   useEffect(() => {
@@ -40,11 +44,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoading(false)
     })
 
-    const { data: sub } = supabase.auth.onAuthStateChange(async (_event, newSession) => {
+    // IMPORTANT: this callback must stay synchronous and must NOT await other
+    // supabase calls — the client holds an internal auth lock while it runs,
+    // and a query inside it deadlocks on that same lock. That deadlock froze
+    // the app on the splash screen whenever a token refresh fired during a
+    // cold start (it then loaded fine on the *second* open). The profile
+    // fetch is deferred out of the lock with setTimeout.
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, newSession) => {
       if (!active) return
       setSession(newSession)
-      await loadProfile(newSession?.user.id)
-      setLoading(false)
+      setTimeout(() => {
+        if (!active) return
+        void loadProfile(newSession?.user.id).finally(() => {
+          if (active) setLoading(false)
+        })
+      }, 0)
     })
 
     return () => {

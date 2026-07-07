@@ -10,9 +10,10 @@ import { EmptyState, Spinner } from '../components/ui'
 export default function Banter() {
   const { user, profile } = useAuth()
   const { profiles } = useArena()
-  const { messages, loading } = useBanter()
+  const { messages, loading, append } = useBanter()
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
+  const [sendError, setSendError] = useState<string | null>(null)
   const endRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -23,10 +24,19 @@ export default function Banter() {
     e.preventDefault()
     if (!user || !text.trim()) return
     setSending(true)
+    setSendError(null)
     const body = text
     setText('')
-    await sendMessage(user.id, body, { fromName: profile?.display_name })
+    const { message, error } = await sendMessage(user.id, body, { fromName: profile?.display_name })
     setSending(false)
+    if (error || !message) {
+      // Put the draft back so nothing is lost, and say what happened.
+      setText(body)
+      const offline = typeof navigator !== 'undefined' && !navigator.onLine
+      setSendError(offline ? 'You’re offline — your message is still in the box.' : (error ?? 'Couldn’t send. Try again.'))
+      return
+    }
+    append(message) // show it instantly; the realtime echo dedupes by id
   }
 
   const nameFor = (id: string) => profiles.find((p) => p.id === id)?.display_name ?? 'Rival'
@@ -79,6 +89,7 @@ export default function Banter() {
         )}
       </div>
 
+      {sendError && <p className="mb-1 px-1 text-sm text-bad">{sendError}</p>}
       <form onSubmit={submit} className="sticky bottom-24 mt-3 flex gap-2">
         <input
           value={text}

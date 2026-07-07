@@ -52,9 +52,27 @@ export function useArena(): ArenaData {
     void reload()
   }, [reload])
 
+  // Realtime only delivers events while the socket is up — anything that
+  // happened while this phone was asleep/offline is missed forever. So on top
+  // of the live events we refetch whenever the channel (re)subscribes, the
+  // app becomes visible again, or the network comes back. That's what kept
+  // scores stale until a full restart when one phone had been off.
   useEffect(() => {
+    const onWake = () => {
+      if (document.visibilityState === 'visible') void reload()
+    }
+    document.addEventListener('visibilitychange', onWake)
+    window.addEventListener('online', onWake)
+    return () => {
+      document.removeEventListener('visibilitychange', onWake)
+      window.removeEventListener('online', onWake)
+    }
+  }, [reload])
+
+  useEffect(() => {
+    // Unique channel name per mount — duplicate topics on one client collide.
     const channel = supabase
-      .channel('arena')
+      .channel(`arena-${Math.random().toString(36).slice(2)}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'sessions' }, (payload) => {
         setSessions((prev) => {
           if (payload.eventType === 'INSERT') {
@@ -98,12 +116,16 @@ export function useArena(): ArenaData {
           .order('created_at')
           .then(({ data }) => data && setProfiles(data))
       })
-      .subscribe()
+      .subscribe((status) => {
+        // Fires on the initial join AND every rejoin after a dropped socket —
+        // refetch so anything missed while disconnected is picked up.
+        if (status === 'SUBSCRIBED') void reload()
+      })
 
     return () => {
       void supabase.removeChannel(channel)
     }
-  }, [])
+  }, [reload])
 
   const me = profiles.find((p) => p.id === user?.id) ?? null
   const opponent = profiles.find((p) => p.id !== user?.id) ?? null

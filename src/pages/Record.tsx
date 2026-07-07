@@ -12,11 +12,17 @@ import type { ProgressInfo, RepCountResult } from '../ai/repCounter'
 import { notifyOpponent } from '../lib/push'
 import { Button, Card } from '../components/ui'
 import FramingGuide from '../components/FramingGuide'
-import { ArrowLeftIcon, CameraIcon, CheckIcon, ImageIcon, RetakeIcon } from '../components/icons'
+import { ArrowLeftIcon, CameraIcon, CheckIcon, FlipCameraIcon, ImageIcon, RetakeIcon } from '../components/icons'
 
 type Mode = 'camera' | 'preview' | 'processing' | 'done' | 'error'
+type Facing = 'environment' | 'user'
 
 const MAX_SECONDS = 90
+const FACING_KEY = 'pd-camera-facing'
+
+const loadFacing = (): Facing => {
+  try { return localStorage.getItem(FACING_KEY) === 'user' ? 'user' : 'environment' } catch { return 'environment' }
+}
 
 export default function Record() {
   const { user, profile } = useAuth()
@@ -24,6 +30,7 @@ export default function Record() {
   const navigate = useNavigate()
 
   const [mode, setMode] = useState<Mode>('camera')
+  const [facing, setFacing] = useState<Facing>(() => loadFacing())
   const [recording, setRecording] = useState(false)
   const [elapsed, setElapsed] = useState(0)
   const [clip, setClip] = useState<{ blob: Blob; url: string } | null>(null)
@@ -51,11 +58,14 @@ export default function Record() {
     streamRef.current = null
   }, [])
 
-  const startCamera = useCallback(async () => {
+  const startCamera = useCallback(async (face: Facing) => {
     setCamError(null)
+    // Stop any previous stream first — you can't hold both cameras at once.
+    streamRef.current?.getTracks().forEach((t) => t.stop())
+    streamRef.current = null
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },
+        video: { facingMode: face, width: { ideal: 1280 }, height: { ideal: 720 } },
         audio: false,
       })
       streamRef.current = stream
@@ -68,10 +78,18 @@ export default function Record() {
     }
   }, [])
 
+  const flipCamera = useCallback(() => {
+    if (recording) return // the recorder is bound to the current stream
+    const next: Facing = facing === 'environment' ? 'user' : 'environment'
+    setFacing(next)
+    try { localStorage.setItem(FACING_KEY, next) } catch { /* ignore */ }
+    void startCamera(next)
+  }, [facing, recording, startCamera])
+
   // Open the camera whenever we enter camera mode.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- async; state updates land after awaits
-    if (mode === 'camera') void startCamera()
+    if (mode === 'camera') void startCamera(loadFacing())
     return () => {
       if (mode !== 'camera') stopStream()
     }
@@ -239,6 +257,7 @@ export default function Record() {
             <video
               ref={liveVideoRef}
               className="h-full w-full object-cover"
+              style={facing === 'user' ? { transform: 'scaleX(-1)' } : undefined}
               playsInline
               muted
               autoPlay
@@ -293,10 +312,20 @@ export default function Record() {
               />
             </button>
 
-            <div className="w-12" />
+            <button
+              onClick={flipCamera}
+              disabled={recording}
+              aria-label={facing === 'environment' ? 'Switch to front camera' : 'Switch to back camera'}
+              className="flex flex-col items-center gap-1 text-xs font-semibold text-ink-dim transition disabled:opacity-40"
+            >
+              <span className="flex h-12 w-12 items-center justify-center rounded-full bg-surface-2 text-ink-dim">
+                <FlipCameraIcon size={20} />
+              </span>
+              Flip
+            </button>
           </div>
           <p className="text-center text-xs text-ink-faint">
-            Front-on or side-on · whole body in frame · {MAX_SECONDS}s max
+            Front or back camera · whole body in frame · {MAX_SECONDS}s max
           </p>
         </div>
       ) : (

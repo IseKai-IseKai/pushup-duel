@@ -4,7 +4,7 @@
 import { supabase } from './supabase'
 import { weekStartStr } from './date'
 import { notifyOpponent } from './push'
-import type { Reaction } from './types'
+import type { Message, Reaction } from './types'
 
 /** The quick-react emoji palette. */
 export const REACTION_EMOJI = ['🔥', '💪', '😤', '😂', '👏', '🐐'] as const
@@ -36,24 +36,31 @@ export async function toggleReaction(
   }
 }
 
-/** Post a banter message (general thread when sessionId omitted). */
+/**
+ * Post a banter message (general thread when sessionId omitted). Returns the
+ * inserted row so the sender can show it immediately, or the error so the UI
+ * can restore the draft — failures used to be swallowed and the message
+ * silently vanished.
+ */
 export async function sendMessage(
   userId: string,
   body: string,
   opts?: { sessionId?: string; fromName?: string },
-): Promise<void> {
+): Promise<{ message: Message | null; error: string | null }> {
   const text = body.trim()
-  if (!text) return
-  const { error } = await supabase
+  if (!text) return { message: null, error: null }
+  const { data, error } = await supabase
     .from('messages')
     .insert({ user_id: userId, session_id: opts?.sessionId ?? null, body: text })
-  if (!error) {
-    void notifyOpponent({
-      title: opts?.fromName ?? 'New message',
-      body: text.slice(0, 120),
-      url: '/banter',
-    })
-  }
+    .select()
+    .single()
+  if (error) return { message: null, error: error.message }
+  void notifyOpponent({
+    title: opts?.fromName ?? 'New message',
+    body: text.slice(0, 120),
+    url: '/banter',
+  })
+  return { message: data as Message, error: null }
 }
 
 /** Set / update this week's stake (the wager for the weekly crown). */

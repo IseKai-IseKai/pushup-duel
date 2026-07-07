@@ -58,8 +58,14 @@ export interface PushSubscriptionRow {
   created_at: string
 }
 
-/** The official rep count for a session: reviewed number, else AI estimate. */
-export function effectiveReps(s: Pick<Session, 'rep_count_ai' | 'rep_count_final'>): number {
+/**
+ * The official rep count for a session: reviewed number, else the AI estimate
+ * while pending. A DISPUTED set counts for nothing — the reviewer rejected it
+ * (previously it silently fell back to the AI count, so disputing a set never
+ * changed the score).
+ */
+export function effectiveReps(s: Pick<Session, 'rep_count_ai' | 'rep_count_final' | 'status'>): number {
+  if (s.status === 'disputed') return 0
   return s.rep_count_final ?? s.rep_count_ai
 }
 

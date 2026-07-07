@@ -1,7 +1,7 @@
 @import 'tailwindcss';
 
 /* ----------------------------------------------------------------------------
-   Pushup Duel — futuristic dark theme. The animated shader wallpaper provides
+   Pushup Duel — futuristic dark theme. A static two-glow backdrop provides
    ambient color; surfaces are subtle glass so it reads through without
    distracting from the content.
 ---------------------------------------------------------------------------- */
@@ -36,11 +36,14 @@ html {
 
 body {
   margin: 0;
-  /* MUST stay transparent: the dark fallback lives on <html> (behind the fixed
-     wallpaper canvas). An opaque body background would paint over the canvas. */
-  background: transparent;
+  /* Original static backdrop: two soft team-color glows over the dark base. */
+  background:
+    radial-gradient(1200px 600px at 50% -10%, rgba(255, 87, 34, 0.10), transparent 60%),
+    radial-gradient(900px 500px at 100% 110%, rgba(0, 229, 255, 0.08), transparent 60%),
+    var(--color-bg);
   color: var(--color-ink);
-  font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  /* System stack only — nothing web-loaded, so the PWA renders the same offline. */
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
   letter-spacing: -0.01em;
   min-height: 100dvh;

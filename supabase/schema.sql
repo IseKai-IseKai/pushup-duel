@@ -58,7 +58,9 @@ create or replace view public.daily_totals as
 select
   user_id,
   session_date,
-  sum(coalesce(rep_count_final, rep_count_ai))            as total_reps,
+  -- Disputed sets count 0 (the reviewer rejected them).
+  sum(case when status = 'disputed' then 0
+      else coalesce(rep_count_final, rep_count_ai) end)     as total_reps,
   count(*)                                                as set_count,
   bool_or(status = 'approved')                            as has_approved
 from public.sessions

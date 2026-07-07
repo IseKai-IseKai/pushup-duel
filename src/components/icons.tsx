@@ -156,3 +156,13 @@ export const MedalIcon = (p: IconProps) => (
     <path d="M9 8.5 6.5 3M15 8.5 17.5 3M12 11.5l.9 1.8 2 .3-1.45 1.4.35 2L12 16l-1.8.95.35-2L9.1 13.6l2-.3.9-1.8Z" />
   </svg>
 )
+
+export const FlipCameraIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M11 6H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-1.2L15.5 4h-4" />
+    <path d="M16 12.5a4 4 0 0 0-7.4-1.5" />
+    <path d="M8.5 8.5v2.6h2.6" />
+    <path d="M8 12.5a4 4 0 0 0 7.4 1.5" />
+    <path d="M15.5 16.5v-2.6h-2.6" />
+  </svg>
+)
