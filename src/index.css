@@ -52,7 +52,7 @@ body {
 
 #root { min-height: 100dvh; }
 
-/* Glass surface: faint translucency + blur so the wallpaper glows through. */
+/* Glass surface: faint translucency + blur so the backdrop glows through. */
 .glass {
   background: color-mix(in oklab, var(--color-surface) 72%, transparent);
   backdrop-filter: blur(16px) saturate(1.2);

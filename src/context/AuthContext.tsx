@@ -37,12 +37,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let active = true
 
-    supabase.auth.getSession().then(async ({ data }) => {
-      if (!active) return
-      setSession(data.session)
-      await loadProfile(data.session?.user.id)
-      setLoading(false)
-    })
+    supabase.auth
+      .getSession()
+      .then(async ({ data }) => {
+        if (!active) return
+        setSession(data.session)
+        await loadProfile(data.session?.user.id)
+      })
+      .catch(() => {
+        // Network failure at startup must not strand the splash screen —
+        // fall through to the (signed-out) app instead of hanging forever.
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
 
     // IMPORTANT: this callback must stay synchronous and must NOT await other
     // supabase calls — the client holds an internal auth lock while it runs,

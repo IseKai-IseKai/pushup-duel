@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Bar,
   BarChart,
@@ -242,8 +242,20 @@ function StatusPill({ status, reviewed }: { status: Session['status']; reviewed:
 }
 
 function ReplayModal({ session, onClose }: { session: Session; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [onClose])
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4" onClick={onClose}>
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Set replay"
+    >
       <div
         className="w-full max-w-md overflow-hidden rounded-3xl border border-line bg-surface"
         onClick={(e) => e.stopPropagation()}

@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useArena } from '../hooks/useArena'
 import { supabase } from '../lib/supabase'
-import { buildVideoPath, uploadVideo } from '../lib/storage'
+import { buildVideoPath, deleteVideo, uploadVideo } from '../lib/storage'
 import { todayStr } from '../lib/date'
 // The AI module pulls in TensorFlow.js (~1.4MB) — load it lazily so it never
 // weighs down the app shell, only the Record flow.
@@ -193,6 +193,9 @@ export default function Record() {
       reviewed_at: null,
     })
     if (error) {
+      // The clip uploaded but the row didn't post — delete the orphan so it
+      // doesn't linger in storage.
+      void deleteVideo(path)
       setSubmitError(error.message)
       setMode('error')
       return

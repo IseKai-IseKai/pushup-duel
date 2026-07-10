@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../context/AuthContext'
 import type { Profile, Reaction, Session, Stake } from '../lib/types'
@@ -30,21 +30,26 @@ export function useArena(): ArenaData {
 
   const reload = useCallback(async () => {
     setError(null)
-    const [profs, sess, reacts, stks] = await Promise.all([
-      supabase.from('profiles').select('*').order('created_at'),
-      supabase.from('sessions').select('*').order('created_at', { ascending: false }),
-      supabase.from('reactions').select('*'),
-      supabase.from('stakes').select('*'),
-    ])
-    if (profs.error || sess.error) {
-      setError((profs.error ?? sess.error)?.message ?? 'Failed to load.')
-    } else {
-      setProfiles(profs.data ?? [])
-      setSessions(sess.data ?? [])
-      setReactions(reacts.data ?? [])
-      setStakes(stks.data ?? [])
+    try {
+      const [profs, sess, reacts, stks] = await Promise.all([
+        supabase.from('profiles').select('*').order('created_at'),
+        supabase.from('sessions').select('*').order('created_at', { ascending: false }),
+        supabase.from('reactions').select('*'),
+        supabase.from('stakes').select('*'),
+      ])
+      if (profs.error || sess.error) {
+        setError((profs.error ?? sess.error)?.message ?? 'Failed to load.')
+      } else {
+        setProfiles(profs.data ?? [])
+        setSessions(sess.data ?? [])
+        setReactions(reacts.data ?? [])
+        setStakes(stks.data ?? [])
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to load.')
+    } finally {
+      setLoading(false)
     }
-    setLoading(false)
   }, [])
 
   useEffect(() => {
@@ -68,6 +73,10 @@ export function useArena(): ArenaData {
       window.removeEventListener('online', onWake)
     }
   }, [reload])
+
+  // The mount effect above already does the first fetch, so skip the initial
+  // SUBSCRIBED refetch and only reload on genuine *re*connects.
+  const subscribedOnce = useRef(false)
 
   useEffect(() => {
     // Unique channel name per mount — duplicate topics on one client collide.
@@ -117,9 +126,12 @@ export function useArena(): ArenaData {
           .then(({ data }) => data && setProfiles(data))
       })
       .subscribe((status) => {
-        // Fires on the initial join AND every rejoin after a dropped socket —
-        // refetch so anything missed while disconnected is picked up.
-        if (status === 'SUBSCRIBED') void reload()
+        // Fires on the initial join AND every rejoin after a dropped socket.
+        // Skip the first (the mount fetch covered it); refetch on rejoins so
+        // anything missed while disconnected is picked up.
+        if (status !== 'SUBSCRIBED') return
+        if (subscribedOnce.current) void reload()
+        else subscribedOnce.current = true
       })
 
     return () => {

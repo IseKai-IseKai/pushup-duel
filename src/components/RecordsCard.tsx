@@ -24,6 +24,7 @@ export default function RecordsCard({ sessions, userId }: { sessions: Session[];
     <Card className="overflow-hidden">
       <button
         onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
         className="flex w-full items-center justify-between px-4 py-3"
       >
         <span className="flex items-center gap-2">
