@@ -7,14 +7,26 @@ interface AvatarProps {
   ring?: 'flame' | 'volt' | 'none'
 }
 
+/** Only trust http(s) image URLs — prevents CSS/`url()` injection via the DB. */
+function safeAvatarUrl(raw: string | null | undefined): string | null {
+  if (!raw) return null
+  try {
+    const u = new URL(raw)
+    return u.protocol === 'http:' || u.protocol === 'https:' ? u.href : null
+  } catch {
+    return null
+  }
+}
+
 /** Initials avatar (or photo if avatar_url is set), with an optional team ring. */
 export default function Avatar({ profile, name, size = 44, ring = 'none' }: AvatarProps) {
   const label = profile?.display_name ?? name ?? '?'
+  const photo = safeAvatarUrl(profile?.avatar_url)
   const initials = label
     .split(/\s+/)
-    .map((w) => w[0])
-    .slice(0, 2)
+    .map((w) => w[0] ?? '')
     .join('')
+    .slice(0, 2)
     .toUpperCase()
 
   const ringClass =
@@ -34,13 +46,13 @@ export default function Avatar({ profile, name, size = 44, ring = 'none' }: Avat
         width: size,
         height: size,
         fontSize: size * 0.38,
-        background: profile?.avatar_url
-          ? `center/cover url(${profile.avatar_url})`
+        background: photo
+          ? `center/cover url("${encodeURI(photo)}")`
           : `linear-gradient(135deg, hsl(${hue} 70% 45%), hsl(${(hue + 40) % 360} 70% 35%))`,
       }}
       aria-label={label}
     >
-      {!profile?.avatar_url && initials}
+      {!photo && initials}
     </div>
   )
 }

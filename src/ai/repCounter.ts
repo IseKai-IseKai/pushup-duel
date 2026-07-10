@@ -1,5 +1,5 @@
 // ============================================================================
-// MoveNet (SinglePose Lightning) pushup rep counter — runs entirely client-side.
+// MoveNet (SinglePose Thunder) pushup rep counter — runs entirely client-side.
 //
 // Angle-agnostic: works whether the phone is side-on OR right in front of you.
 // Pipeline:

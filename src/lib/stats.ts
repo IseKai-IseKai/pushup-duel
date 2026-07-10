@@ -3,7 +3,7 @@
 
 import type { Session } from './types'
 import { effectiveReps } from './types'
-import { daysBetween, todayStr, weekDates } from './date'
+import { daysBetween, parseLocalDate, todayStr, toLocalDateStr, weekDates } from './date'
 
 /** Sum of effective reps for a user on a given local date. */
 export function dailyTotal(sessions: Session[], userId: string, dateStr: string): number {
@@ -43,13 +43,14 @@ export function currentStreak(sessions: Session[], userId: string, today = today
   const startGap = gapToToday(mostRecent)
   if (startGap > 1) return 0
 
-  // Walk backwards day by day from the most recent approved day.
+  // Walk backwards day by day from the most recent approved day. Derive the
+  // cursor from `today` (not new Date()) so the whole function honors the param
+  // and is deterministic under test.
   let streak = 0
-  const cursor = new Date()
+  const cursor = parseLocalDate(today)
   cursor.setDate(cursor.getDate() - startGap)
   for (;;) {
-    const ds = `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, '0')}-${String(cursor.getDate()).padStart(2, '0')}`
-    if (approvedDays.has(ds)) {
+    if (approvedDays.has(toLocalDateStr(cursor))) {
       streak += 1
       cursor.setDate(cursor.getDate() - 1)
     } else break

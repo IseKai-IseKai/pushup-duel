@@ -71,18 +71,3 @@ export function computeBadges(sessions: Session[], userId: string): Badge[] {
   ]
   return defs.map(([id, label, hint, earned]) => ({ id, label, hint, earned }))
 }
-
-/**
- * After a new set is added, return the records it just broke (for a celebration).
- * `before` = sessions excluding the new one; `after` = including it.
- */
-export function newlyBroken(before: Session[], after: Session[], userId: string): string[] {
-  const b = computeRecords(before, userId)
-  const a = computeRecords(after, userId)
-  const out: string[] = []
-  if (a.bestSet > b.bestSet && a.bestSet > 0) out.push(`New best set — ${a.bestSet} reps!`)
-  if (a.bestDay > b.bestDay && a.bestDay > 0) out.push(`New daily record — ${a.bestDay} reps!`)
-  if (a.longestStreak > b.longestStreak && a.longestStreak >= 3)
-    out.push(`Longest streak — ${a.longestStreak} days!`)
-  return out
-}
